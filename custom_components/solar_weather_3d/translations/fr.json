@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": { "user": { "title": "Météo solaire 3D", "description": "Entités de production, lieu et orientation des panneaux. Le relief et le plan sont générés au premier affichage (France, IGN).",
+      "data": { "power_entities": "Capteurs de puissance (W), un par voie ou par onduleur", "temp_entities": "Capteurs de température des onduleurs (optionnel)",
+        "latitude": "Latitude", "longitude": "Longitude", "kwc": "Puissance crête totale", "tilt": "Inclinaison", "az": "Azimut (0 = nord, 90 = est, 180 = sud)", "inverter_w": "Puissance de l'onduleur (0 = sans écrêtage)" } } },
+    "abort": { "single_instance_allowed": "Une seule installation est prise en charge." }
+  },
+  "options": { "step": { "init": { "title": "Météo solaire 3D", "data": { "power_entities": "Capteurs de puissance (W)", "temp_entities": "Capteurs de température (optionnel)",
+        "latitude": "Latitude", "longitude": "Longitude", "kwc": "Puissance crête totale", "tilt": "Inclinaison", "az": "Azimut", "inverter_w": "Puissance de l'onduleur (0 = sans écrêtage)" } } } }
+}

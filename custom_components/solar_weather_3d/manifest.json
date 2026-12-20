@@ -1,0 +1,13 @@
+{
+  "domain": "solar_weather_3d",
+  "name": "Météo solaire 3D",
+  "codeowners": ["@Rem7474"],
+  "config_flow": true,
+  "dependencies": ["http", "recorder", "frontend", "panel_custom"],
+  "documentation": "https://github.com/Rem7474/solar-weather-3d",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/Rem7474/solar-weather-3d/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

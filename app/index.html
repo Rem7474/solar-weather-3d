@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette météo solaire</title>
+<meta name="claude:search" content="Maquette 3D low poly d'une maison de montagne avec panneaux solaires, soleil, nuages, pluie et neige. On fait glisser l'heure, le jour, la météo, l'inclinaison et l'orientation des panneaux pour voir l'éclairement et la production simulés. Données de démonstration, style jeu vidéo low poly, simulateur solaire.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eeece6;--panel:#faf9f6;--ink:#1c2431;--muted:#5b6574;--line:#d8d4c9;--accent:#d97a12;--on-accent:#fff;--hud:rgba(250,249,246,.86);--ctl:#e9e6dd}
+/* layout idea: full-bleed 3D view with an instrument panel on the right (wide) or below (phone) */
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10141b;--panel:#171d27;--ink:#e6eaf0;--muted:#98a2b1;--line:#2a3340;--accent:#f0a038;--on-accent:#1a1204;--hud:rgba(23,29,39,.86);--ctl:#222b38;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10141b;--panel:#171d27;--ink:#e6eaf0;--muted:#98a2b1;--line:#2a3340;--accent:#f0a038;--on-accent:#1a1204;--hud:rgba(23,29,39,.86);--ctl:#222b38;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{display:flex;flex-direction:column;height:100%}
+#view{position:relative;flex:1 1 auto;min-height:240px;overflow:hidden;background:#86bde8}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.hud{position:absolute;left:10px;top:10px;min-width:176px;max-width:230px;padding:10px 12px;border-radius:10px;background:var(--hud);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid var(--line);font-size:12.5px;pointer-events:none}
+.hud .clock{font-size:26px;font-weight:600;line-height:1.1;letter-spacing:-.01em}
+.hud .date{color:var(--muted);margin-bottom:6px}
+.hud dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0}
+.hud dt{color:var(--muted)}
+.hud dd{margin:0;text-align:right;font-weight:500}
+.hud .prod{margin-top:6px;padding-top:6px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.hud .prod b{font-size:18px;color:var(--accent)}
+.tag{position:absolute;left:10px;bottom:10px;padding:3px 9px;border-radius:99px;background:var(--hud);border:1px solid var(--line);font-size:11.5px;color:var(--muted);pointer-events:none}
+.compass{position:absolute;right:10px;top:10px;width:44px;height:44px;border-radius:50%;background:var(--hud);border:1px solid var(--line);pointer-events:none}
+.compass i{position:absolute;left:50%;top:50%;width:0;height:0;margin:-17px 0 0 -5px;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:17px solid var(--accent);transform-origin:50% 17px}
+.compass span{position:absolute;left:0;right:0;top:50%;margin-top:1px;text-align:center;font-size:10px;font-weight:600;color:var(--muted)}
+.hud .head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+@media (max-width:899px){
+.hud{left:8px;top:8px;min-width:0;max-width:none;padding:6px 10px;font-size:12px;pointer-events:auto;cursor:pointer}
+.hud .head{flex-wrap:nowrap;padding-right:16px;position:relative}
+.hud .head::after{content:'';position:absolute;right:2px;top:50%;width:6px;height:6px;margin-top:-5px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .2s}
+.hud.open .head::after{transform:rotate(-135deg);margin-top:-1px}
+.hud .clock{font-size:19px}
+.hud .date{margin:0;white-space:nowrap}
+.hud:not(.open) dl{display:none}
+.hud.open{min-width:190px}
+.hud .prod{margin-top:4px;padding-top:4px}
+.hud .prod b{font-size:15px}
+#view{min-height:180px}
+.tag{display:none}
+.compass{width:36px;height:36px}
+.compass i{margin:-13px 0 0 -4px;border-left-width:4px;border-right-width:4px;border-bottom-width:13px;transform-origin:50% 13px}
+.compass span{display:none}
+}
+#fail{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:24px;text-align:center;color:#1c2431}
+</style>
+<div id="app">
+<section id="view">
+  <canvas id="gl" aria-label="Maquette 3D d'une maison avec panneaux solaires, ciel et météo"></canvas>
+  <div class="hud" id="hud" role="button" tabindex="0" aria-expanded="false" aria-label="Détails du moment">
+    <div class="head"><div class="clock" id="h-clock">--:--</div><div class="date" id="h-date">&nbsp;</div></div>
+    <dl>
+      <dt>Soleil</dt><dd id="h-sun">-</dd>
+      <dt>Nuages</dt><dd id="h-cloud">-</dd>
+      <dt>Clarté</dt><dd id="h-kt">-</dd>
+      <dt>Air</dt><dd id="h-temp">-</dd>
+      <dt>Panneaux</dt><dd id="h-poa">-</dd>
+    </dl>
+    <div class="prod"><span id="h-kwc">Production</span><b id="h-prod">-</b></div>
+  </div>
+  <div class="compass" aria-hidden="true"><i id="needle"></i><span>N</span></div>
+  <div class="tag" id="tag">Chargement du relief</div>
+  <div id="fail">Le rendu 3D n'a pas pu démarrer sur cet appareil (WebGL indisponible).</div>
+</section>
+<style>
+#panel{flex:0 0 auto;max-height:52%;overflow-y:auto;background:var(--panel);border-top:1px solid var(--line);padding:14px 16px 20px;display:flex;flex-direction:column;gap:16px}
+@media (min-width:900px){#app{flex-direction:row}#panel{width:360px;max-height:none;border-top:0;border-left:1px solid var(--line)}}
+.group-title{margin:0 0 6px;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button,.play button,.play select{font:inherit;color:var(--ink);background:var(--ctl);border:1px solid var(--line);border-radius:8px;padding:6px 11px;cursor:pointer}
+.seg button[aria-checked="true"],.play button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.seg button:focus-visible,.play button:focus-visible,.play select:focus-visible,input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ctls{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
+.ctl label{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted);margin-bottom:2px}
+.ctl output{color:var(--ink);font-weight:500}
+input[type=range]{width:100%;margin:0;accent-color:var(--accent)}
+.play{display:flex;gap:8px;align-items:center}
+.chart-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.chart-head output{font-size:12.5px;color:var(--ink);font-weight:500}
+.chart{position:relative}
+#chart{display:block;width:100%;height:150px}
+#cur{position:absolute;top:8px;bottom:20px;width:0;border-left:1.5px solid var(--accent);pointer-events:none}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-top:4px}
+.legend i{display:inline-block;width:14px;height:0;border-top:2px solid var(--accent);vertical-align:middle;margin-right:5px}
+.legend i.dash{border-top:2px dashed var(--muted)}
+.note{margin:0;font-size:12.5px;color:var(--muted)}
+#more{display:flex;flex-direction:column;gap:16px}
+.handle{display:none}
+@media (max-width:899px){
+#panel{max-height:62%;gap:10px;padding:6px 14px 14px}
+#panel:not(.open){overflow:hidden}
+#panel:not(.open) #more{display:none}
+.handle{display:flex;align-items:center;justify-content:space-between;width:100%;font:inherit;font-weight:600;color:var(--ink);background:none;border:0;padding:6px 0 2px;cursor:pointer}
+.handle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.handle::after{content:'';width:8px;height:8px;margin-right:4px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-135deg);transition:transform .2s}
+#panel.open .handle::after{transform:rotate(45deg)}
+.handle + div .group-title{display:none}
+.seg{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
+.seg button{flex:0 0 auto;padding:6px 11px}
+}
+</style>
+<aside id="panel">
+  <button type="button" id="sheet" class="handle" aria-expanded="false" aria-controls="more">Réglages et courbe</button>
+  <div id="datablock" style="display:none">
+    <h2 class="group-title">Données</h2>
+    <div class="seg" role="radiogroup" aria-label="Source de la météo" id="modes">
+      <button type="button" role="radio" data-m="sim" aria-checked="true">Simulée</button>
+      <button type="button" role="radio" data-m="reel">Météo réelle</button>
+    </div>
+    <div id="locbox" style="display:none;margin-top:8px">
+      <div class="ctl"><label for="q">Lieu (adresse en France)</label>
+        <div class="play"><input id="q" type="search" placeholder="12 rue de la Gare, ville" style="flex:1;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--ctl);color:var(--ink)"><button type="button" id="go">Chercher</button></div></div>
+    </div>
+    <p class="note" id="dstate" style="margin-top:6px"></p>
+  </div>
+  <div id="simblock">
+    <h2 class="group-title">Météo du jour</h2>
+    <div class="seg" role="radiogroup" aria-label="Météo simulée" id="presets">
+      <button type="button" role="radio" data-p="clair">Ciel clair</button>
+      <button type="button" role="radio" data-p="eclaircies">Éclaircies</button>
+      <button type="button" role="radio" data-p="couvert">Couvert</button>
+      <button type="button" role="radio" data-p="pluie">Pluie</button>
+      <button type="button" role="radio" data-p="neige">Neige</button>
+    </div>
+  </div>
+  <div id="yearblock" style="display:none">
+    <div class="ctl"><label for="year">Année <output id="o-year"></output></label><input id="year" type="range" min="2020" max="2026" step="1"></div>
+  </div>
+  <div id="more">
+  <div>
+    <h2 class="group-title">Moment</h2>
+    <div class="ctls">
+      <div class="ctl"><label for="t">Heure <output id="o-t"></output></label><input id="t" type="range" min="0" max="1440" step="5"></div>
+      <div class="ctl"><label for="d">Jour <output id="o-d"></output></label><input id="d" type="range" min="1" max="365" step="1"></div>
+    </div>
+    <div class="play" style="margin-top:12px">
+      <button type="button" id="play" aria-pressed="false">Lecture</button>
+      <label for="speed" style="color:var(--muted);font-size:12.5px">Vitesse</label>
+      <select id="speed">
+        <option value="10">Lente, 10 min/s</option>
+        <option value="30">Normale, 30 min/s</option>
+        <option value="90">Rapide, 90 min/s</option>
+      </select>
+    </div>
+  </div>
+  <div>
+    <h2 class="group-title">Panneaux</h2>
+    <div class="ctls">
+      <div class="ctl"><label for="tilt">Inclinaison <output id="o-tilt"></output></label><input id="tilt" type="range" min="0" max="90" step="1"></div>
+      <div class="ctl"><label for="az">Orientation <output id="o-az"></output></label><input id="az" type="range" min="0" max="360" step="5"></div>
+      <div class="ctl"><label for="kwc">Puissance crête <output id="o-kwc"></output></label><input id="kwc" type="range" min="0.4" max="12" step="0.1"></div>
+    </div>
+  </div>
+  <div>
+    <div class="chart-head"><h2 class="group-title" style="margin:0" id="chart-title">Éclairement sur les panneaux</h2><output id="energy"></output></div>
+    <div class="chart"><canvas id="chart" aria-label="Courbe d'éclairement sur les panneaux au cours de la journée"></canvas><div id="cur"></div></div>
+    <div class="legend"><span><i></i><b id="lg-act" style="font-weight:400">Simulé, météo choisie</b></span><span id="lg-meas" style="display:none"><i style="border-color:var(--ink)"></i>Mesurée</span><span><i class="dash"></i>Ciel clair</span></div>
+    <div id="annual" style="display:none;margin-top:10px"><div class="chart-head"><h2 class="group-title" style="margin:0">Bilan de l’année (simulé)</h2><output id="annual-total"></output></div><canvas id="chart2" style="display:block;width:100%;height:120px" aria-label="Production mensuelle simulée"></canvas></div>
+  </div>
+  <p class="note">Relief, routes, bâtiments, bois et ruisseaux viennent de l'IGN (RGE ALTI et BD TOPO) autour de la maison. Le bâtiment tourne et change de pente avec les panneaux, le voisinage reste en place. Les montagnes masquent le soleil quand il passe derrière elles : la courbe tient compte de cet horizon. La météo et la production restent simulées. La version réelle lirait l'historique du micro-onduleur et la météo passée. Glisse dans la vue pour tourner, pince ou molette pour zoomer.</p>
+</div>
+</aside>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script type="module">
+import {sunPosition,clearSky,planeOfArray,horizonFactor,arrayPower,cellTemp} from './core/solar.js';
+import {buildHorizon as buildCoreHorizon} from './core/horizon.js';
+import {energySummary,simulateSeries} from './core/project.js';
+import {createApi,localToUtc} from './api.js';
+(function(){
+'use strict';
+var RAD=Math.PI/180, $=function(id){return document.getElementById(id)};
+var clamp=function(x,a,b){return Math.min(b,Math.max(a,x))};
+var smooth=function(a,b,x){var t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+var rnd=rng(20261220);
+var reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches;
+var hot=window.claude&&window.claude.hot;
+
+/* ---------- state ---------- */
+var defaults={preset:'eclaircies',min:690,doy:354,tilt:45,az:130,kwc:1.6,speed:30,year:new Date().getFullYear()};
+var MODE='sim',API=null,CFG=null,D={wx:null,wxBy:new Map(),pw:new Map(),hz:null,year:null,loading:false,err:null};
+var S=Object.assign({},defaults);
+var playing=false;
+
+/* ---------- physics: sun, weather, irradiance ---------- */
+var LAT=45.9*RAD, LON=6.13;
+var DEM=null, HZ=null, usedReal=false;
+function buildHorizonLegacy(){
+  var na=DEM.na, raw=new Float32Array(na);
+  for(var j=0;j<na;j++){
+    var best=0;
+    for(var i=0;i<DEM.nr;i++){var r=DEM.r0*Math.pow(DEM.g,i),h=DEM.h[i*na+j]/10-4.5;best=Math.max(best,Math.atan2(h,r))}
+    raw[j]=best;
+  }
+  HZ=new Float32Array(na);
+  for(var k=0;k<na;k++)HZ[k]=Math.max(raw[(k+na-1)%na],raw[k],raw[(k+1)%na])*0.6+raw[k]*0.4;
+}
+function horizonAt(az){
+  if(D.hz)return D.hz.fn(az);
+  if(!HZ)return 0;
+  var na=DEM.na,a=az/(2*Math.PI)*na,j0=Math.floor(a)%na,j1=(j0+1)%na,f=a-Math.floor(a);
+  return HZ[j0]*(1-f)+HZ[j1]*f;
+}
+function sunPos(doy,min){
+  var dec=23.44*RAD*Math.sin(2*Math.PI*(284+doy)/365);
+  var B=2*Math.PI*(doy-81)/364;
+  var eot=9.87*Math.sin(2*B)-7.53*Math.cos(B)-1.5*Math.sin(B);
+  var off=(doy>=88&&doy<=298)?2:1;
+  var solar=min/60-off+LON/15+eot/60;
+  var H=(solar-12)*15*RAD;
+  var sinEl=Math.sin(LAT)*Math.sin(dec)+Math.cos(LAT)*Math.cos(dec)*Math.cos(H);
+  var el=Math.asin(clamp(sinEl,-1,1));
+  var azS=Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(LAT)-Math.tan(dec)*Math.cos(LAT));
+  var az=(azS+Math.PI+2*Math.PI)%(2*Math.PI);
+  return {el:el,az:az};
+}
+function noise(t){return Math.sin(t*1.7)+0.6*Math.sin(t*4.3+1.2)+0.35*Math.sin(t*11.1+2.1)+0.2*Math.sin(t*29+0.4)}
+function weather(p,doy,min){
+  var h=min/60, c=0.05, rain=0, snow=0, wind=0.7;
+  if(p==='clair'){c=0.04+0.03*Math.sin(h*3);wind=0.6}
+  else if(p==='eclaircies'){c=clamp(0.5+0.28*noise(h+doy*0.37),0.03,0.98);wind=1.7}
+  else if(p==='couvert'){c=0.9+0.05*Math.sin(h*2);wind=0.8}
+  else if(p==='pluie'){c=1;rain=0.65+0.35*Math.sin(h*3.1+doy);wind=2.3}
+  else if(p==='neige'){c=1;snow=0.7+0.3*Math.sin(h*2.3+doy);wind=0.9}
+  var base=10-9.5*Math.cos(2*Math.PI*(doy-20)/365);
+  var temp=base+4*Math.sin(2*Math.PI*(h-9)/24);
+  if(p==='pluie')temp-=1.5; if(p==='couvert')temp-=1; if(p==='clair')temp-=0.5;
+  if(p==='neige')temp=Math.min(temp-5,0.6);
+  return {c:c,rain:clamp(rain,0,1),snow:clamp(snow,0,1),temp:temp,wind:wind};
+}
+function calc(doy,min,preset,tiltDeg,azDeg,kwc){
+  var sp=sunPos(doy,min), w=weather(preset,doy,min);
+  var s=Math.sin(sp.el), tl=tiltDeg*RAD, ap=azDeg*RAD, cosB=Math.cos(tl);
+  var alb=preset==='neige'?0.6:0.2;
+  var R={sp:sp,w:w,ghi:0,ghics:0,poa:0,poacs:0,dirK:0,P:0,kt:0,cosI:0,hz:horizonAt(sp.az)};
+  if(s>0.012){
+    var sx=Math.sin(sp.az)*Math.cos(sp.el), sz=-Math.cos(sp.az)*Math.cos(sp.el);
+    var nx=Math.sin(tl)*Math.sin(ap), ny=cosB, nz=-Math.sin(tl)*Math.cos(ap);
+    var cosI=Math.max(0,sx*nx+s*ny+sz*nz);
+    var am=1/(s+0.50572*Math.pow(sp.el/RAD+6.07995,-1.6364));
+    var dnics=1353*Math.pow(0.7,Math.pow(am,0.678));
+    var dhics=0.11*dnics, ghics=dnics*s+dhics;
+    var c=w.c;
+    var ghi=ghics*(1-0.75*Math.pow(c,3.4));
+    var fd=Math.min(1,(1-c)*(dhics/ghics)+c*0.95);
+    var dhi=ghi*fd, dni=Math.min(dnics,ghi*(1-fd)/s);
+    var fb=smooth(R.hz-1.5*RAD,R.hz+1.5*RAD,sp.el);
+    dni*=fb;ghi=dhi+dni*s;
+    var diffF=(1+cosB)/2, refF=alb*(1-cosB)/2;
+    R.ghics=ghics; R.ghi=ghi; R.kt=ghi/ghics; R.cosI=cosI; R.dirK=dni/dnics;
+    R.poacs=dnics*fb*cosI+dhics*diffF+refF*(dhics+dnics*s*fb);
+    R.poa=dni*cosI+dhi*diffF+refF*ghi;
+    var tcell=w.temp+0.03*R.poa;
+    R.P=Math.max(0,kwc*R.poa/1000*0.82*(1-0.0035*(tcell-25)));
+  }
+  return R;
+}
+
+/* ---------- données réelles (météo Open-Meteo + mesures) ---------- */
+var HR=3600e3;
+function utcOf(doy,min){return localToUtc(S.year,doy,min)}
+function lerp(a,b,f){return a==null?b:b==null?a:a+(b-a)*f}
+function wxAt(utc){
+  var h0=Math.floor(utc/HR)*HR,f=(utc-h0)/HR,m=D.wxBy,cur=m.get(h0),a,b,k;
+  if(!cur)return null;
+  if(f<0.5){a=m.get(h0-HR)||cur;b=cur;k=f+0.5}else{a=cur;b=m.get(h0+HR)||cur;k=f-0.5}
+  var o={};['ghi','dni','dhi','cloud_low','cloud_mid','cloud_high','temp','precip','snow'].forEach(function(n){o[n]=lerp(a[n],b[n],k)});
+  return o;
+}
+function snowDepthAt(utc){
+  var key=Math.floor(utc/HR);if(snowDepthAt.k===key)return snowDepthAt.v;
+  var d=0;for(var t=utc-240*HR;t<=utc;t+=HR){var r=D.wxBy.get(Math.floor(t/HR)*HR);if(r)d=Math.max(0,d+(r.snow||0)-0.25*Math.max(0,(r.temp||0)))}
+  snowDepthAt.k=key;snowDepthAt.v=d;return d;
+}
+function pvPower(sp,w,tilt,az,kwc,hzF){
+  var poa=planeOfArray(w,sp,tilt,az,{albedo:snowDepthAt.v>1?0.6:0.2,shade:hzF});
+  var dc=arrayPower(poa,kwc,cellTemp(w.temp==null?10:w.temp,poa));
+  var cap=CFG&&CFG.inverterW?CFG.inverterW*kwc/Math.max(0.1,CFG.arrays.reduce(function(s,a){return s+a.kwc},0)):Infinity;
+  return {poa:poa,P:Math.min(dc,cap)/1000};
+}
+function calcReal(doy,min,tilt,az,kwc){
+  var utc=utcOf(doy,min),sp=sunPosition(utc,DEM.lat0,DEM.lon0),w=wxAt(utc);
+  if(!w)return null;
+  var c=1-(1-(w.cloud_low||0)/100)*(1-(w.cloud_mid||0)/100*0.9)*(1-(w.cloud_high||0)/100*0.45);
+  var cs=clearSky(sp.el),hz=D.hz?D.hz.fn(sp.az):0,hzF=horizonFactor(sp,D.hz&&D.hz.fn);
+  snowDepthAt(utc);
+  var R={sp:sp,w:{c:clamp(c,0,1),rain:clamp((w.precip||0)/3,0,1)*(w.snow>0.05?0:1),snow:clamp((w.snow||0)/0.6,0,1),temp:w.temp==null?5:w.temp,wind:0.6+1.6*c},
+    ghi:w.ghi,ghics:cs.ghi,hz:hz,kt:cs.ghi>1?w.ghi/cs.ghi:0,dirK:cs.dni>1?clamp((w.dni||0)/cs.dni,0,1):0,cosI:0,snowDepth:snowDepthAt.v,real:true};
+  var r=pvPower(sp,w,tilt,az,kwc,hzF);R.poa=r.poa;R.P=r.P;
+  R.poacs=planeOfArray({ghi:cs.ghi,dni:cs.dni,dhi:cs.dhi},sp,tilt,az,{shade:hzF});
+  var pm=D.pw.get(Math.floor(utc/HR)*HR);R.Pmeas=pm?pm.p_w/1000:null;R.Tinv=pm?pm.temp_c:null;
+  return R;
+}
+function calcAny(doy,min,preset,tilt,az,kwc){
+  if(MODE==='reel'&&D.wx){var R=calcReal(doy,min,tilt,az,kwc);if(R)return R}
+  return calc(doy,min,preset,tilt,az,kwc);
+}
+
+/* ---------- three.js scene ---------- */
+var view=$('view'), canvas=$('gl'), renderer=null;
+try{
+  if(typeof THREE==='undefined')throw new Error('three');
+  renderer=new THREE.WebGLRenderer({canvas:canvas,antialias:true});
+}catch(e){renderer=null;$('fail').style.display='flex'}
+
+var scene,camera,sunLight,hemi,sunDisc,cloudMat,clouds=[],terrain,terrColor,faceH,faceR,faceD,faceX,faceZ,leafMat,roofMat,winMat,arr;
+var rainLine,rainGeo,rainX,rainY,rainZ,rainV,RN=3200,snowPts,snowGeo,snowX,snowY,snowZ,snowP,SN=3500;
+var cam={az:-0.55,el:0.36,dist:40,target:null};
+var snowAmt=0, painted={snow:-1,line:-1};
+
+function procH(x,z){
+  var r=Math.sqrt(x*x+z*z), k=smooth(15,62,r);
+  var ridge=Math.abs(Math.sin(x*0.045+1.3)*Math.cos(z*0.038-0.4))*26+Math.abs(Math.sin(x*0.09+z*0.07))*10+Math.sin(x*0.21)*Math.cos(z*0.19)*1.6;
+  return k*Math.max(0,ridge);
+}
+function makeFallbackDEM(){
+  var nr=99,na=120,r0=3,g=1.08,h=[];
+  for(var i=0;i<nr;i++)for(var j=0;j<na;j++){var r=r0*Math.pow(g,i),th=j*2*Math.PI/na;h.push(Math.round(procH(r*Math.sin(th),-r*Math.cos(th))*10))}
+  return {r0:r0,g:g,nr:nr,na:na,z0:595,h:h};
+}
+/* relief on a polar grid around the house: x east, z south, y up, metres above the house ground */
+function terrainH(x,z){
+  var D=DEM,r=Math.sqrt(x*x+z*z);if(r<1e-6)return 0;
+  var a=Math.atan2(x,-z);if(a<0)a+=2*Math.PI;
+  var fa=a/(2*Math.PI)*D.na,j0=Math.floor(fa)%D.na,j1=(j0+1)%D.na,ta=fa-Math.floor(fa),h;
+  if(r<=D.r0){h=(D.h[j0]*(1-ta)+D.h[j1]*ta)/10*(r/D.r0)}
+  else{
+    var ri=Math.log(r/D.r0)/Math.log(D.g);if(ri>D.nr-1.001)ri=D.nr-1.001;
+    var i0=Math.floor(ri),tr=ri-i0,b0=i0*D.na,b1=b0+D.na;
+    var h0=D.h[b0+j0]*(1-ta)+D.h[b0+j1]*ta,h1=D.h[b1+j0]*(1-ta)+D.h[b1+j1]*ta;
+    h=(h0*(1-tr)+h1*tr)/10;
+  }
+  return h*smooth(10,28,r);
+}
+function textSprite(txt){
+  var c=document.createElement('canvas');c.width=c.height=64;var g=c.getContext('2d');
+  g.font='600 40px sans-serif';g.textAlign='center';g.textBaseline='middle';
+  g.lineWidth=7;g.strokeStyle='rgba(20,30,45,.85)';g.strokeText(txt,32,34);g.fillStyle='#fff';g.fillText(txt,32,34);
+  var m=new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),transparent:true});
+  var sp=new THREE.Sprite(m);sp.scale.set(1.8,1.8,1);return sp;
+}
+function panelTexture(){
+  var c=document.createElement('canvas');c.width=512;c.height=240;var g=c.getContext('2d');
+  g.fillStyle='#14305a';g.fillRect(0,0,512,240);
+  g.strokeStyle='#4a7ab5';g.lineWidth=2;
+  for(var i=0;i<=8;i++){g.beginPath();g.moveTo(i*64,0);g.lineTo(i*64,240);g.stroke()}
+  for(var j=0;j<=4;j++){g.beginPath();g.moveTo(0,j*60);g.lineTo(512,j*60);g.stroke()}
+  g.strokeStyle='rgba(170,200,235,.35)';g.lineWidth=1;
+  for(var k=0;k<8;k++){g.beginPath();g.moveTo(k*64+32,0);g.lineTo(k*64+32,240);g.stroke()}
+  g.lineWidth=6;g.strokeStyle='#c8d0da';g.strokeRect(0,0,512,240);
+  return new THREE.CanvasTexture(c);
+}
+
+/* ---------- plan data (IGN BD TOPO): roads, buildings, woods, streams ---------- */
+var houseDims=null,roofMesh=null,chimMesh=null,roofBuilt=-1,panelLocal=null,panelV=null;
+var MAP=null,RAST=null,VPg=null,houseG=null,crownMat=null,faceVeg=null,RS=1024,RHALF=2560;
+function triH(x,z,a,b,c){
+  var ax=VPg[a*3],az=VPg[a*3+2],bx=VPg[b*3],bz=VPg[b*3+2],cx=VPg[c*3],cz=VPg[c*3+2];
+  var d=(bz-cz)*(ax-cx)+(cx-bx)*(az-cz);if(Math.abs(d)<1e-9)return null;
+  var l1=((bz-cz)*(x-cx)+(cx-bx)*(z-cz))/d,l2=((cz-az)*(x-cx)+(ax-cx)*(z-cz))/d,l3=1-l1-l2;
+  if(l1<-1e-6||l2<-1e-6||l3<-1e-6)return null;
+  return l1*VPg[a*3+1]+l2*VPg[b*3+1]+l3*VPg[c*3+1];
+}
+/* exact height of the drawn terrain mesh, so roads and houses sit on its facets */
+function surfH(x,z){
+  var D=DEM,na=D.na,r=Math.sqrt(x*x+z*z);
+  if(r<1e-6)return 0;
+  var a=Math.atan2(x,-z);if(a<0)a+=2*Math.PI;
+  var fa=a/(2*Math.PI)*na,j=Math.floor(fa)%na,j1=(j+1)%na,h=null;
+  if(r<=D.r0)h=triH(x,z,0,1+j1,1+j);
+  else{
+    var i=Math.min(Math.floor(Math.log(r/D.r0)/Math.log(D.g)),D.nr-2);
+    var A=1+i*na+j,B=1+i*na+j1,C=1+(i+1)*na+j,E=1+(i+1)*na+j1;
+    h=triH(x,z,A,B,C);if(h===null)h=triH(x,z,B,E,C);
+  }
+  return h===null?terrainH(x,z):h;
+}
+function makeRasters(){
+  RAST=null;if(!MAP)return;
+  var k=RS/(2*RHALF);
+  function P(e,n){return [(e+RHALF)*k,(RHALF-n)*k]}
+  var c=document.createElement('canvas');c.width=c.height=RS;var g=c.getContext('2d');
+  g.fillStyle='#000';g.fillRect(0,0,RS,RS);
+  MAP.veg.forEach(function(v){
+    g.fillStyle='rgb('+(v[0]*40)+',0,0)';g.beginPath();
+    for(var r=1;r<v.length;r++){var a=v[r];for(var i=0;i<a.length;i+=2){var q=P(a[i],a[i+1]);if(i)g.lineTo(q[0],q[1]);else g.moveTo(q[0],q[1])}g.closePath()}
+    g.fill('evenodd');
+  });
+  var m=document.createElement('canvas');m.width=m.height=RS;var h=m.getContext('2d');
+  h.fillStyle='#000';h.fillRect(0,0,RS,RS);h.fillStyle='#fff';h.strokeStyle='#fff';h.lineCap='round';h.lineJoin='round';
+  MAP.bld.forEach(function(b){
+    var a=b[1];h.beginPath();
+    for(var i=0;i<a.length;i+=2){var q=P(a[i],a[i+1]);if(i)h.lineTo(q[0],q[1]);else h.moveTo(q[0],q[1])}
+    h.closePath();h.fill();h.lineWidth=6*k;h.stroke();
+  });
+  MAP.roads.forEach(function(rd){
+    var a=rd[2];h.beginPath();
+    for(var i=0;i<a.length;i+=2){var q=P(a[i],a[i+1]);if(i)h.lineTo(q[0],q[1]);else h.moveTo(q[0],q[1])}
+    h.lineWidth=(rd[1]+5)*k;h.stroke();
+  });
+  RAST={veg:g.getImageData(0,0,RS,RS).data,mask:h.getImageData(0,0,RS,RS).data};
+}
+function rIdx(x,z){
+  var u=Math.floor((x+RHALF)*RS/(2*RHALF)),v=Math.floor((RHALF+z)*RS/(2*RHALF));
+  return(u<0||v<0||u>=RS||v>=RS)?-1:(v*RS+u)*4;
+}
+function vegAt(x,z){if(!RAST)return 0;var i=rIdx(x,z);return i<0?0:Math.round(RAST.veg[i]/40)}
+function maskAt(x,z){if(!RAST)return false;var i=rIdx(x,z);return i>=0&&RAST.mask[i]>90}
+
+function addRibbon(P,C,pts,w,color,lift){
+  var n=pts.length/2;if(n<2)return;
+  var xs=[],zs=[];
+  for(var i=0;i<n-1;i++){
+    var x0=pts[2*i],z0=-pts[2*i+1],x1=pts[2*i+2],z1=-pts[2*i+3];
+    var d=Math.hypot(x1-x0,z1-z0),sp=Math.hypot(x0,z0)<300?3:8,k=Math.max(1,Math.ceil(d/sp));
+    for(var s=0;s<k;s++){xs.push(x0+(x1-x0)*s/k);zs.push(z0+(z1-z0)*s/k)}
+  }
+  xs.push(pts[2*n-2]);zs.push(-pts[2*n-1]);
+  var m=xs.length,L=[],R=[],hw=w/2;
+  for(var j=0;j<m;j++){
+    var ia=Math.max(0,j-1),ib=Math.min(m-1,j+1),tx=xs[ib]-xs[ia],tz=zs[ib]-zs[ia],tl=Math.hypot(tx,tz)||1,nx=-tz/tl,nz=tx/tl;
+    var lx=xs[j]+nx*hw,lz=zs[j]+nz*hw,rx=xs[j]-nx*hw,rz=zs[j]-nz*hw;
+    L.push([lx,surfH(lx,lz)+lift,lz]);R.push([rx,surfH(rx,rz)+lift,rz]);
+  }
+  function put(a,b,c){P.push(a[0],a[1],a[2],b[0],b[1],b[2],c[0],c[1],c[2]);for(var t=0;t<3;t++)C.push(color.r,color.g,color.b)}
+  for(var q=0;q<m-1;q++){put(L[q],R[q],L[q+1]);put(R[q],R[q+1],L[q+1])}
+}
+function meshFrom(P,C,mat){
+  var g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(P),3));
+  g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(C),3));
+  g.computeVertexNormals();
+  var m=new THREE.Mesh(g,mat);m.receiveShadow=true;m.frustumCulled=false;return m;
+}
+function buildMapMeshes(){
+  if(!MAP)return;
+  /* roads and streams, laid on the terrain facets */
+  var rc=[0x62666d,0x858a91,0xa89c86,0xb7ab92].map(function(h){return new THREE.Color(h)});
+  var P=[],C=[];
+  MAP.roads.forEach(function(rd){addRibbon(P,C,rd[2],rd[1],rc[rd[0]],0.28+rd[0]*0.02)});
+  var rmat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  scene.add(meshFrom(P,C,rmat));
+  var P2=[],C2=[],wc=new THREE.Color(0x4f90c6);
+  MAP.water.forEach(function(w){addRibbon(P2,C2,w[1],w[0]+1.5,wc,0.18)});
+  scene.add(meshFrom(P2,C2,rmat.clone()));
+  /* buildings: flat roofs extruded from the real footprints */
+  var wallsP=[0xe8e0d0,0xd9cdb8,0xcfc6b4,0xe3d9c6,0xbfb7a8].map(function(h){return new THREE.Color(h)});
+  var roofsP=[0x4d5762,0x6a4a3f,0x59616b,0x7a5b4c].map(function(h){return new THREE.Color(h)});
+  var BP=[],BC=[];
+  function tri(a,b,c,col){BP.push(a[0],a[1],a[2],b[0],b[1],b[2],c[0],c[1],c[2]);for(var t=0;t<3;t++)BC.push(col.r,col.g,col.b)}
+  MAP.bld.forEach(function(b,bi){
+    var H=b[0],p=b[1],n=p.length/2;if(n<3)return;
+    var xs=[],zs=[],mn=1e9,sum=0;
+    for(var i=0;i<n;i++){xs.push(p[2*i]);zs.push(-p[2*i+1]);var y=surfH(xs[i],zs[i]);mn=Math.min(mn,y);sum+=y}
+    var bot=mn-0.5,top=sum/n+Math.max(H,3),cw=wallsP[bi%wallsP.length],cr=roofsP[(bi*7)%roofsP.length];
+    for(var e=0;e<n;e++){
+      var f=(e+1)%n,a1=[xs[e],bot,zs[e]],a2=[xs[f],bot,zs[f]],a3=[xs[f],top,zs[f]],a4=[xs[e],top,zs[e]];
+      tri(a1,a2,a3,cw);tri(a1,a3,a4,cw);
+    }
+    var ids=THREE.ShapeUtils.triangulateShape(xs.map(function(x,i){return new THREE.Vector2(x,zs[i])}),[]);
+    ids.forEach(function(t){tri([xs[t[0]],top,zs[t[0]]],[xs[t[1]],top,zs[t[1]]],[xs[t[2]],top,zs[t[2]]],cr)});
+  });
+  var bm=meshFrom(BP,BC,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
+  bm.castShadow=true;scene.add(bm);
+}
+
+function rebuildRoof(t){
+  var pitch=clamp(t,3,70)*RAD,w=houseDims.W/2+0.35,len=houseDims.L+0.7,H=w*Math.tan(pitch);
+  var sh=new THREE.Shape();sh.moveTo(-w,0);sh.lineTo(w,0);sh.lineTo(0,H);sh.closePath();
+  var g=new THREE.ExtrudeGeometry(sh,{depth:len,bevelEnabled:false});g.translate(0,0,-len/2);g.rotateY(Math.PI/2);
+  roofMesh.geometry.dispose();roofMesh.geometry=g;
+  chimMesh.position.set(-houseDims.L*0.23,3+H*0.62+0.6,-w*0.38);
+  panelLocal.set(0,3+H/2+0.1*Math.cos(pitch),w/2+0.1*Math.sin(pitch));
+  roofBuilt=t;
+}
+function buildScene(){
+  scene=new THREE.Scene();
+  scene.background=new THREE.Color(0x86bde8);
+  scene.fog=new THREE.Fog(0x86bde8,250,7000);
+  camera=new THREE.PerspectiveCamera(45,1,0.5,12000);
+  cam.target=new THREE.Vector3(0,3.2,0);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+
+  hemi=new THREE.HemisphereLight(0xcfe6ff,0x3d4a33,0.6);scene.add(hemi);
+  sunLight=new THREE.DirectionalLight(0xfff2d6,1.2);sunLight.castShadow=true;
+  sunLight.shadow.mapSize.set(2048,2048);
+  var sc=sunLight.shadow.camera;sc.left=-55;sc.right=55;sc.top=55;sc.bottom=-55;sc.near=50;sc.far=1400;
+  sunLight.shadow.bias=-0.0007;
+  scene.add(sunLight);scene.add(sunLight.target);
+  sunDisc=new THREE.Mesh(new THREE.SphereGeometry(60,10,8),new THREE.MeshBasicMaterial({color:0xfff0b0,fog:false}));
+  scene.add(sunDisc);
+
+  /* terrain, flat facets with vertex colours */
+  var D=DEM,na=D.na,nr=D.nr,nv=1+nr*na,VP=new Float32Array(nv*3);
+  for(var i=0;i<nr;i++){
+    var rr=D.r0*Math.pow(D.g,i),fl=smooth(10,28,rr);
+    for(var j=0;j<na;j++){
+      var th=j*2*Math.PI/na,o=(1+i*na+j)*3;
+      VP[o]=rr*Math.sin(th);VP[o+1]=D.h[i*na+j]/10*fl;VP[o+2]=-rr*Math.cos(th);
+    }
+  }
+  var tris=[];
+  for(var j0=0;j0<na;j0++)tris.push(0,1+(j0+1)%na,1+j0);
+  for(var i1=0;i1<nr-1;i1++)for(var j1=0;j1<na;j1++){
+    var A=1+i1*na+j1,B=1+i1*na+(j1+1)%na,C=1+(i1+1)*na+j1,E=1+(i1+1)*na+(j1+1)%na;
+    tris.push(A,B,C,B,E,C);
+  }
+  var nf=tris.length/3,pos=new Float32Array(tris.length*3);
+  faceH=new Float32Array(nf);faceR=new Float32Array(nf);faceD=new Float32Array(nf);faceX=new Float32Array(nf);faceZ=new Float32Array(nf);
+  for(var f=0;f<nf;f++){
+    var hs=0,fx=0,fz=0;faceD[f]=Math.hypot(VP[tris[f*3]*3],VP[tris[f*3]*3+2]);
+    for(var v=0;v<3;v++){var vi=tris[f*3+v];pos[(f*3+v)*3]=VP[vi*3];pos[(f*3+v)*3+1]=VP[vi*3+1];pos[(f*3+v)*3+2]=VP[vi*3+2];hs+=VP[vi*3+1];fx+=VP[vi*3];fz+=VP[vi*3+2]}
+    faceX[f]=fx/3;faceZ[f]=fz/3;
+    faceH[f]=hs/3+D.z0;faceR[f]=rnd();
+  }
+  var g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.computeVertexNormals();
+  terrColor=new THREE.BufferAttribute(new Float32Array(nf*9),3);g.setAttribute('color',terrColor);
+  terrain=new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true}));
+  terrain.receiveShadow=true;scene.add(terrain);
+  VPg=VP;makeRasters();
+  faceVeg=new Uint8Array(nf);for(var fv=0;fv<nf;fv++)faceVeg[fv]=vegAt(faceX[fv],faceZ[fv]);
+
+  /* house: the roof is rebuilt for each pitch and the whole building turns with the panels */
+  var HD=(MAP&&MAP.house)?{L:clamp(MAP.house.L,7,18),W:clamp(MAP.house.W,6,14)}:{L:9,W:8.8};
+  houseDims=HD;panelLocal=new THREE.Vector3();panelV=new THREE.Vector3();
+  var wallMat=new THREE.MeshLambertMaterial({color:0xe8e0d0});
+  roofMat=new THREE.MeshLambertMaterial({color:0x4d5762});
+  var wood=new THREE.MeshLambertMaterial({color:0x7a5236});
+  winMat=new THREE.MeshLambertMaterial({color:0x2c3e55,emissive:0xffc870,emissiveIntensity:0});
+  var house=new THREE.Group();houseG=house;
+  var walls=new THREE.Mesh(new THREE.BoxGeometry(HD.L,3,HD.W),wallMat);walls.position.y=1.5;walls.castShadow=walls.receiveShadow=true;house.add(walls);
+  roofMesh=new THREE.Mesh(new THREE.BufferGeometry(),roofMat);roofMesh.position.y=3;roofMesh.castShadow=roofMesh.receiveShadow=true;house.add(roofMesh);
+  chimMesh=new THREE.Mesh(new THREE.BoxGeometry(0.8,1.8,0.8),new THREE.MeshLambertMaterial({color:0x8a8178}));chimMesh.castShadow=true;house.add(chimMesh);
+  [-1,1].forEach(function(k){var w=new THREE.Mesh(new THREE.BoxGeometry(1.2,1.3,0.12),winMat);w.position.set(k*HD.L*0.27,1.8,HD.W/2+0.02);house.add(w)});
+  var door=new THREE.Mesh(new THREE.BoxGeometry(1.1,2.1,0.12),wood);door.position.set(0,1.05,HD.W/2+0.02);house.add(door);
+  scene.add(house);
+  if(MAP&&MAP.house)house.position.set(MAP.house.dx,0,-MAP.house.dy);
+  house.rotation.y=Math.PI-S.az*RAD;
+  rebuildRoof(S.tilt);
+  house.updateMatrixWorld(true);
+
+  /* solar array on the south pitch */
+  var tex=panelTexture();
+  var front=new THREE.MeshPhongMaterial({map:tex,shininess:90,specular:0x8899aa});
+  var side=new THREE.MeshLambertMaterial({color:0xb8c0ca});
+  var box=new THREE.Mesh(new THREE.BoxGeometry(5.6,2.6,0.1),[side,side,side,side,front,side]);
+  box.castShadow=true;
+  arr=new THREE.Group();arr.rotation.order='YXZ';arr.add(box);
+  arr.add(new THREE.ArrowHelper(new THREE.Vector3(0,0,1),new THREE.Vector3(0,0,0.05),3.6,0xf0a038,0.8,0.4));
+  scene.add(arr);
+
+  /* trees, planted in the real wooded areas */
+  leafMat=new THREE.MeshPhongMaterial({color:0x3f7d4a,flatShading:true,shininess:0,specular:0x000000});
+  crownMat=new THREE.MeshPhongMaterial({color:0x5a9a44,flatShading:true,shininess:0,specular:0x000000});
+  var trunkMat=new THREE.MeshPhongMaterial({color:0x6b4a32,flatShading:true,shininess:0,specular:0x000000});
+  var NC=1300,NB=1100;
+  var trunkI=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22,0.3,1.4,5),trunkMat,NC+NB);
+  var coneI=[0,1,2].map(function(k){return new THREE.InstancedMesh(new THREE.ConeGeometry(2.0*(1-k*0.24),2.7,6),leafMat,NC)});
+  var crownI=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.9,0),crownMat,NB);
+  var dummy=new THREE.Object3D(),nc=0,nb=0,guard=0;
+  while((nc<NC||nb<NB)&&guard<80000){
+    guard++;
+    var a=rnd()*Math.PI*2, r=24+Math.pow(rnd(),1.4)*1000, x=Math.cos(a)*r, z=Math.sin(a)*r;
+    var cls=MAP?vegAt(x,z):(r>40?1:0);
+    if(!cls||maskAt(x,z))continue;
+    var y=surfH(x,z);
+    if(y+DEM.z0>1450)continue;
+    var broad=cls===2||cls===5||(cls===3&&rnd()<0.5);
+    if(broad&&nb>=NB)continue;
+    if(!broad&&nc>=NC)continue;
+    var s=0.75+rnd()*0.7+r*0.0012;if(cls===5)s*=0.6;
+    dummy.rotation.set(0,rnd()*6.28,0);dummy.scale.setScalar(s);
+    dummy.position.set(x,y+0.7*s,z);dummy.updateMatrix();trunkI.setMatrixAt(nc+nb,dummy.matrix);
+    if(broad){dummy.position.set(x,y+2.6*s,z);dummy.scale.set(s,s*0.85,s);dummy.updateMatrix();crownI.setMatrixAt(nb,dummy.matrix);nb++}
+    else{for(var k=0;k<3;k++){dummy.position.set(x,y+(1.7+k*1.45)*s,z);dummy.updateMatrix();coneI[k].setMatrixAt(nc,dummy.matrix)}nc++}
+  }
+  trunkI.count=nc+nb;crownI.count=nb;coneI.forEach(function(m){m.count=nc});
+  [trunkI,crownI].concat(coneI).forEach(function(m){m.castShadow=true;m.frustumCulled=false;m.instanceMatrix.needsUpdate=true;scene.add(m)});
+  buildMapMeshes();
+
+  /* compass letters on the ground */
+  [['N',0,-12],['S',0,12],['E',12,0],['O',-12,0]].forEach(function(d){var s=textSprite(d[0]);s.position.set(d[1],terrainH(d[1],d[2])+0.5,d[2]);scene.add(s)});
+
+  /* clouds */
+  cloudMat=new THREE.MeshLambertMaterial({color:0xffffff});
+  var ico=new THREE.IcosahedronGeometry(1,0), N=44;
+  for(var ci=0;ci<N;ci++){
+    var cg=new THREE.Group(), n=3+Math.floor(rnd()*3);
+    for(var q=0;q<n;q++){
+      var mm=new THREE.Mesh(ico,cloudMat);
+      mm.scale.set(4+rnd()*3,2.2+rnd()*1.4,3.5+rnd()*2.5);
+      mm.position.set((q-n/2)*4.2+rnd()*1.5,rnd()*1.4,(rnd()-0.5)*3);
+      mm.castShadow=true;cg.add(mm);
+    }
+    cg.position.set((rnd()-0.5)*1500,110+rnd()*170,(rnd()-0.5)*1500);
+    scene.add(cg);
+    clouds.push({g:cg,thr:(ci+rnd())/N*0.95,base:(0.8+rnd()*0.8)*6,v:0.6+rnd()*0.8});
+  }
+
+  /* rain and snow */
+  rainX=new Float32Array(RN);rainY=new Float32Array(RN);rainZ=new Float32Array(RN);rainV=new Float32Array(RN);
+  for(var ri=0;ri<RN;ri++){rainX[ri]=(rnd()-0.5)*120;rainY[ri]=rnd()*45;rainZ[ri]=(rnd()-0.5)*120;rainV[ri]=34+rnd()*14}
+  rainGeo=new THREE.BufferGeometry();rainGeo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(RN*6),3));
+  rainLine=new THREE.LineSegments(rainGeo,new THREE.LineBasicMaterial({color:0xb4cbe6,transparent:true,opacity:0.55}));
+  rainLine.frustumCulled=false;rainLine.visible=false;scene.add(rainLine);
+  snowX=new Float32Array(SN);snowY=new Float32Array(SN);snowZ=new Float32Array(SN);snowP=new Float32Array(SN);
+  for(var si=0;si<SN;si++){snowX[si]=(rnd()-0.5)*120;snowY[si]=rnd()*45;snowZ[si]=(rnd()-0.5)*120;snowP[si]=rnd()*6.28}
+  snowGeo=new THREE.BufferGeometry();snowGeo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(SN*3),3));
+  snowPts=new THREE.Points(snowGeo,new THREE.PointsMaterial({color:0xffffff,size:0.4,transparent:true,opacity:0.92}));
+  snowPts.frustumCulled=false;snowPts.visible=false;scene.add(snowPts);
+}
+
+/* terrain colouring: grass, rock, snow line by season, ground snow */
+var cGrass=new THREE.Color(),cGrassW=new THREE.Color(0xa3a86c),cConif=new THREE.Color(0x2f6a3e),cBroad=new THREE.Color(),cBroadW=new THREE.Color(0x8a8466),cRock=new THREE.Color(0x868b95),cSnow=new THREE.Color(0xf1f5f9),tmp=new THREE.Color();
+function snowLine(doy){return 950+2250*((1-Math.cos(2*Math.PI*(doy-15)/365))/2)}
+function paintTerrain(snow,doy){
+  var seas=(1-Math.cos(2*Math.PI*(doy-15)/365))/2;
+  var line=snowLine(doy);
+  cGrass.set(0x6fae52).lerp(cGrassW,(1-seas)*0.5);
+  cBroad.set(0x5a9a44).lerp(cBroadW,(1-seas)*0.85);
+  var a=terrColor.array;
+  for(var f=0;f<faceH.length;f++){
+    var h=faceH[f], r=faceR[f];
+    if(h<1500){var cl=faceVeg?faceVeg[f]:0;if(cl===1)tmp.copy(cConif);else if(cl===2)tmp.copy(cBroad);else if(cl===3)tmp.copy(cConif).lerp(cBroad,0.5);else if(cl===5)tmp.copy(cGrass).lerp(cBroad,0.35);else tmp.copy(cGrass)}
+    else if(h<2000)tmp.copy(cGrass).lerp(cRock,smooth(1500,2000,h));
+    else tmp.copy(cRock);
+    tmp.offsetHSL(0,0,(r-0.5)*0.08*smooth(15,150,faceD[f]));
+    tmp.lerp(cSnow,smooth(line-60,line+60,h)*0.92);
+    tmp.lerp(cSnow,snow*(0.8+0.2*r));
+    for(var v=0;v<3;v++){var o=(f*3+v)*3;a[o]=tmp.r;a[o+1]=tmp.g;a[o+2]=tmp.b}
+  }
+  terrColor.needsUpdate=true;painted.snow=snow;painted.line=line;
+}
+
+/* ---------- camera control ---------- */
+function placeCam(){
+  var t=cam.target;
+  camera.position.set(t.x+cam.dist*Math.cos(cam.el)*Math.sin(cam.az),t.y+cam.dist*Math.sin(cam.el),t.z+cam.dist*Math.cos(cam.el)*Math.cos(cam.az));
+  camera.lookAt(t);
+  $('needle').style.transform='rotate('+cam.az+'rad)';
+}
+function wireCamera(){
+  var pts=new Map(), lastD=0;
+  canvas.addEventListener('pointerdown',function(e){canvas.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});canvas.style.cursor='grabbing';if(pts.size===2){var v=Array.from(pts.values());lastD=Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y)}});
+  canvas.addEventListener('pointermove',function(e){
+    if(!pts.has(e.pointerId))return;
+    var o=pts.get(e.pointerId), dx=e.clientX-o.x, dy=e.clientY-o.y;
+    o.x=e.clientX;o.y=e.clientY;
+    if(pts.size===1){cam.az-=dx*0.006;cam.el=clamp(cam.el+dy*0.005,0.04,1.45)}
+    else if(pts.size===2){var v=Array.from(pts.values()),d=Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y);if(lastD>0)cam.dist=clamp(cam.dist*lastD/d,12,900);lastD=d}
+    placeCam();
+  });
+  function up(e){pts.delete(e.pointerId);canvas.style.cursor='grab';lastD=0}
+  canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
+  canvas.addEventListener('wheel',function(e){e.preventDefault();cam.dist=clamp(cam.dist*Math.exp(e.deltaY*0.001),12,900);placeCam()},{passive:false});
+}
+function resize(){
+  var w=view.clientWidth,h=view.clientHeight;if(!w||!h||!renderer)return;
+  renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+}
+
+/* ---------- scene update from state ---------- */
+var skyNight=new THREE.Color(0x070b1a),skyDusk=new THREE.Color(0xe9906a),skyDay=new THREE.Color(0x86bde8),sky=new THREE.Color(),gray=new THREE.Color();
+var cloudWhite=new THREE.Color(0xffffff),cloudGrey=new THREE.Color(0x848e9b),warm=new THREE.Color(0xffb877),neutral=new THREE.Color(0xfff4e0);
+var leafBase=new THREE.Color(0x3f7d4a),leafSnow=new THREE.Color(0xe6eef3),roofBase=new THREE.Color(0x4d5762),roofSnow=new THREE.Color(0xeef3f7);
+var rainTilt=0;
+function applyScene(R,dt){
+  var sp=R.sp, eld=sp.el/RAD, w=R.w, c=w.c;
+  var L=smooth(-4,10,eld);
+  if(eld<4)sky.lerpColors(skyNight,skyDusk,smooth(-8,4,eld));else sky.lerpColors(skyDusk,skyDay,smooth(4,16,eld));
+  gray.set(0xaab3bd).multiplyScalar(0.22+0.78*L);
+  sky.lerp(gray,c*0.85);
+  scene.background.copy(sky);scene.fog.color.copy(sky);
+  hemi.color.copy(sky).lerp(new THREE.Color(0xffffff),0.35);
+  hemi.intensity=0.13+0.55*L*(0.75+0.3*c);
+  var dx=Math.sin(sp.az)*Math.cos(sp.el), dy=Math.sin(sp.el), dz=-Math.cos(sp.az)*Math.cos(sp.el);
+  sunLight.position.set(dx*600,dy*600,dz*600);
+  sunLight.intensity=1.4*R.dirK*smooth(0,6,eld);
+  sunLight.color.lerpColors(warm,neutral,smooth(2,25,eld));
+  sunLight.castShadow=eld>1&&R.dirK>0.03;
+  sunDisc.position.set(dx*3000,dy*3000,dz*3000);
+  sunDisc.visible=eld>-1.5&&c<0.92&&sp.el>R.hz;
+  winMat.emissiveIntensity=(1-L)*0.9;
+
+  /* snow accumulation */
+  var target=R.real?clamp(R.snowDepth/6,0,1):(S.preset==='neige'?1:0);
+  snowAmt+=(target-snowAmt)*Math.min(1,dt*0.5);
+  if(Math.abs(snowAmt-painted.snow)>0.02||Math.abs(snowLine(S.doy)-painted.line)>8)paintTerrain(snowAmt,S.doy);
+  leafMat.color.copy(leafBase).lerp(leafSnow,snowAmt*0.75);
+  cBroad.set(0x5a9a44).lerp(cBroadW,(1-(1-Math.cos(2*Math.PI*(S.doy-15)/365))/2)*0.85);
+  crownMat.color.copy(cBroad).lerp(leafSnow,snowAmt*0.6);
+  roofMat.color.copy(roofBase).lerp(roofSnow,snowAmt*0.9);
+
+  /* clouds */
+  cloudMat.color.lerpColors(cloudWhite,cloudGrey,clamp(c*1.1,0,1)*clamp(0.3+c,0,1));
+  var drift=w.wind*(reduced?0.15:1);
+  for(var i=0;i<clouds.length;i++){
+    var k=clouds[i], s=smooth(0,1,clamp((c-k.thr)/0.2,0,1));
+    var sc=s*k.base*(1+0.45*clamp((c-0.8)/0.2,0,1));
+    k.g.visible=sc>0.03;k.g.scale.setScalar(Math.max(sc,0.001));
+    k.g.position.x+=drift*dt*k.v*14;if(k.g.position.x>760)k.g.position.x-=1520;
+  }
+
+  /* panels */
+  if(roofBuilt!==S.tilt)rebuildRoof(S.tilt);
+  houseG.rotation.y=Math.PI-S.az*RAD;houseG.updateMatrixWorld(true);
+  arr.position.copy(houseG.localToWorld(panelV.copy(panelLocal)));
+  arr.rotation.x=S.tilt*RAD-Math.PI/2;arr.rotation.y=Math.PI-S.az*RAD;
+
+  /* precipitation */
+  var lean=w.wind*0.22*dt*0;
+  if(w.rain>0.02){
+    rainLine.visible=true;rainLine.material.opacity=0.25+0.4*w.rain;
+    var pa=rainGeo.attributes.position.array, n=Math.floor(RN*w.rain), wl=w.wind*0.08;
+    for(var r=0;r<n;r++){
+      rainY[r]-=rainV[r]*dt;if(rainY[r]<0)rainY[r]+=45;
+      var o=r*6;pa[o]=rainX[r];pa[o+1]=rainY[r];pa[o+2]=rainZ[r];pa[o+3]=rainX[r]+wl;pa[o+4]=rainY[r]+1.1;pa[o+5]=rainZ[r];
+    }
+    rainGeo.attributes.position.needsUpdate=true;rainGeo.setDrawRange(0,n*2);
+  }else rainLine.visible=false;
+  if(w.snow>0.02){
+    snowPts.visible=true;
+    var sa=snowGeo.attributes.position.array, m=Math.floor(SN*w.snow);
+    for(var q=0;q<m;q++){
+      snowY[q]-=(2.2+0.8*Math.sin(snowP[q]))*dt;snowP[q]+=dt*1.3;
+      if(snowY[q]<0)snowY[q]+=45;
+      var o3=q*3;sa[o3]=snowX[q]+Math.sin(snowP[q])*0.8+w.wind*0.5*snowY[q]*0.02;sa[o3+1]=snowY[q];sa[o3+2]=snowZ[q]+Math.cos(snowP[q]*0.8)*0.6;
+    }
+    snowGeo.attributes.position.needsUpdate=true;snowGeo.setDrawRange(0,m);
+  }else snowPts.visible=false;
+}
+
+/* ---------- UI ---------- */
+var DIRS=['N','NE','E','SE','S','SO','O','NO'];
+function dir8(deg){return DIRS[Math.round(((deg%360)+360)%360/45)%8]}
+function fmtT(m){var h=Math.floor(m/60)%24,mi=Math.round(m%60);return String(h).padStart(2,'0')+':'+String(mi).padStart(2,'0')}
+function fmtD(doy){return new Date(S.year||2026,0,doy).toLocaleDateString('fr-FR',{day:'numeric',month:'long'})}
+function nf(x,d){return x.toLocaleString('fr-FR',{minimumFractionDigits:d,maximumFractionDigits:d})}
+var fmts={t:function(v){return fmtT(v)},d:function(v){return fmtD(v)},tilt:function(v){return v+'°'},az:function(v){return v+'° '+dir8(v)},kwc:function(v){return nf(v,1)+' kWc'}};
+function save(){if(hot&&hot.snapshot)hot.snapshot(function(){return Object.assign({},S)})}
+var chartDirty=true;
+function wire(id,key){
+  var el=$(id),out=$('o-'+id);
+  el.value=S[key];out.textContent=fmts[id](S[key]);
+  el.addEventListener('input',function(){S[key]=parseFloat(el.value);out.textContent=fmts[id](S[key]);chartDirty=true;save()});
+}
+function setPresetUI(){
+  Array.prototype.forEach.call($('presets').children,function(b){b.setAttribute('aria-checked',String(b.dataset.p===S.preset))});
+}
+function syncTime(){$('t').value=S.min;$('o-t').textContent=fmtT(S.min)}
+
+var series=null,chartKey='';
+function ensureSeries(){
+  var key=[MODE,S.year,D.wx?D.wx.length:0,D.pw.size,S.preset,S.doy,S.tilt,S.az,S.kwc].join('|');
+  if(key===chartKey&&series)return;
+  chartKey=key;var act=[],cs=[],meas=[],e=0,em=0,mx=0;
+  for(var m=0;m<=1440;m+=5){var R=calcAny(S.doy,m,S.preset,S.tilt,S.az,S.kwc),real=!!R.real;var a=real?R.P*1000:R.poa,c=real?Math.min(R.poacs/Math.max(R.poa,1e-6),50)*R.P*1000:R.poacs;if(real&&R.poa<1)c=0;act.push(a);cs.push(c);if(real){meas.push(R.Pmeas==null?null:R.Pmeas*1000);if(R.Pmeas!=null)em+=R.Pmeas*5/60;mx=Math.max(mx,R.Pmeas==null?0:R.Pmeas*1000)}if(m<1440)e+=R.P*5/60;mx=Math.max(mx,a,c)}
+  series={act:act,cs:cs,meas:meas.length&&meas.some(function(v){return v!=null})?meas:null,mx:mx,real:MODE==='reel'&&!!D.wx};
+  $('energy').textContent=series.meas?'simulé '+nf(e,1)+' kWh · mesuré '+nf(em,1)+' kWh':nf(e,1)+' kWh sur la journée';
+  $('chart-title').textContent=series.real?'Production (W)':'Éclairement sur les panneaux';
+  $('lg-act').textContent=series.real?'Simulée, météo réelle':'Simulé, météo choisie';
+  $('lg-meas').style.display=series.meas?'':'none';
+}
+var PAD={l:36,r:8,t:8,b:20};
+function drawChart(){
+  ensureSeries();
+  var cv=$('chart'),rc=cv.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2);
+  var W=Math.max(200,Math.round(rc.width)),H=Math.round(rc.height);
+  if(cv.width!==W*dpr||cv.height!==H*dpr){cv.width=W*dpr;cv.height=H*dpr}
+  var g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+  var cs=getComputedStyle(document.documentElement);
+  var muted=cs.getPropertyValue('--muted').trim(),line=cs.getPropertyValue('--line').trim(),acc=cs.getPropertyValue('--accent').trim();
+  var pw=W-PAD.l-PAD.r,ph=H-PAD.t-PAD.b;
+  var step=series.mx<=500?100:250,ymax=Math.max(step,Math.ceil(series.mx/step)*step);
+  var X=function(i){return PAD.l+i/(series.act.length-1)*pw},Y=function(v){return PAD.t+ph-v/ymax*ph};
+  g.font='11px "DM Sans",system-ui,sans-serif';g.fillStyle=muted;g.strokeStyle=line;g.lineWidth=1;
+  g.textAlign='right';g.textBaseline='middle';
+  for(var v=0;v<=ymax;v+=step){g.beginPath();g.moveTo(PAD.l,Y(v)+0.5);g.lineTo(W-PAD.r,Y(v)+0.5);g.stroke();g.fillText(String(v),PAD.l-6,Y(v))}
+  g.textAlign='center';g.textBaseline='top';
+  for(var hh=0;hh<=24;hh+=6){g.fillText(hh+' h',PAD.l+hh/24*pw,H-PAD.b+5)}
+  g.setLineDash([5,4]);g.strokeStyle=muted;g.lineWidth=1.4;g.beginPath();
+  series.cs.forEach(function(y,i){i?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y))});g.stroke();g.setLineDash([]);
+  g.beginPath();g.moveTo(X(0),Y(0));series.act.forEach(function(y,i){g.lineTo(X(i),Y(y))});g.lineTo(X(series.act.length-1),Y(0));g.closePath();
+  g.globalAlpha=0.28;g.fillStyle=acc;g.fill();g.globalAlpha=1;
+  g.strokeStyle=acc;g.lineWidth=1.8;g.beginPath();series.act.forEach(function(y,i){i?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y))});g.stroke();
+  if(series.meas){g.strokeStyle=cs.getPropertyValue('--ink').trim();g.lineWidth=1.8;g.beginPath();var pen=false;series.meas.forEach(function(y,i){if(y==null){pen=false;return}pen?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y));pen=true});g.stroke()}
+  placeCursor(W);
+}
+function placeCursor(W){
+  var rc=$('chart').getBoundingClientRect();W=W||rc.width;
+  $('cur').style.left=(PAD.l+S.min/1440*(W-PAD.l-PAD.r))+'px';
+}
+
+var hudT=0;
+function updateHud(R){
+  $('h-clock').textContent=fmtT(S.min);$('h-date').textContent=fmtD(S.doy)+(R.real?' '+S.year:'');
+  var eld=R.sp.el/RAD,azd=R.sp.az/RAD;
+  $('h-sun').textContent=eld>0?(R.sp.el<R.hz?'derrière le relief ('+nf(eld,0)+'°)':nf(eld,0)+'° · '+dir8(azd)+' '+nf(azd,0)+'°'):'sous l\u2019horizon';
+  $('h-cloud').textContent=nf(R.w.c*100,0)+' %';
+  $('h-kt').textContent=eld>0?nf(R.kt,2):'-';
+  $('h-temp').textContent=nf(R.w.temp,1)+' °C';
+  $('h-poa').textContent=nf(R.poa,0)+' W/m²';
+  $('h-kwc').textContent='Production ('+nf(S.kwc,1)+' kWc)';
+  $('h-prod').textContent=nf(R.P,2)+' kW'+(R.Pmeas!=null?' · mesuré '+nf(R.Pmeas,2):'');
+}
+
+/* ---------- données : chargement et bascule de mode ---------- */
+function setState(t){var el=$('dstate');if(el)el.textContent=t||''}
+function loadYear(y){
+  if(D.year===y&&D.wx)return Promise.resolve();
+  D.loading=true;setState('Chargement de la météo '+y+'…');
+  var a=Date.UTC(y,0,1),b=Math.min(Date.UTC(y,11,31),Date.now());
+  return API.weather(DEM.lat0,DEM.lon0,a,b).then(function(rows){
+    D.wx=rows;D.wxBy=new Map(rows.map(function(r){return [r.t,r]}));D.year=y;snowDepthAt.k=null;
+    return CFG&&CFG.capabilities&&CFG.capabilities.measure?API.power(a,b).catch(function(){return []}):[];
+  }).then(function(p){
+    D.pw=new Map(p.map(function(r){return [r.t,r]}));D.err=null;
+    setState(D.wx.length+' heures de météo'+(D.pw.size?', '+D.pw.size+' mesures de production':'')+'.');
+  }).catch(function(e){D.err=e;D.wx=null;setState(e.status===429||/429/.test(e.message)?'Quota Open-Meteo atteint, réessaie plus tard.':'Météo indisponible ('+e.message+').')})
+    .then(function(){D.loading=false;series=null;chartDirty=true;drawAnnual()});
+}
+function setMode(m){
+  MODE=m;Array.prototype.forEach.call($('modes').children,function(b){b.setAttribute('aria-checked',String(b.dataset.m===m))});
+  $('simblock').style.display=m==='sim'?'':'none';$('yearblock').style.display=m==='reel'?'':'none';
+  $('annual').style.display=m==='reel'?'':'none';
+  if(m==='reel'){loadYear(S.year)}else{series=null;chartDirty=true}
+  $('tag').textContent=(usedReal?(MAP?'Relief et plan IGN':'Relief réel IGN'):'Relief inventé')+(m==='reel'?', météo réelle':', météo simulée');
+}
+function drawAnnual(){
+  var cv=$('chart2');if(!cv||!D.wx||!CFG)return;
+  var inst={lat:DEM.lat0,lon:DEM.lon0,arrays:[{kwc:S.kwc,tilt:S.tilt,az:S.az}],inverterW:CFG.inverterW?CFG.inverterW*S.kwc/Math.max(0.1,CFG.arrays.reduce(function(s,a){return s+a.kwc},0)):0,horizonFn:D.hz&&D.hz.fn};
+  var sum=energySummary(simulateSeries(inst,D.wx)),keys=Object.keys(sum.monthly).sort();
+  $('annual-total').textContent=nf(sum.total_kwh,0)+' kWh'+(D.year===new Date().getFullYear()?' à ce jour':'');
+  var rc=cv.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2),W=Math.max(200,Math.round(rc.width)),H=Math.round(rc.height)||120;
+  cv.width=W*dpr;cv.height=H*dpr;var g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+  var st=getComputedStyle(document.documentElement),acc=st.getPropertyValue('--accent').trim(),muted=st.getPropertyValue('--muted').trim();
+  var mx=Math.max.apply(null,keys.map(function(k){return sum.monthly[k]}).concat([1])),bw=(W-8)/12;
+  g.font='11px system-ui,sans-serif';g.textAlign='center';
+  for(var i=0;i<12;i++){
+    var k=D.year+'-'+String(i+1).padStart(2,'0'),v=sum.monthly[k]||0,h=v/mx*(H-34);
+    g.fillStyle=acc;g.fillRect(4+i*bw+2,H-18-h,bw-4,h);g.fillStyle=muted;
+    g.fillText('JFMAMJJASOND'[i],4+i*bw+bw/2,H-4);if(v>0)g.fillText(String(Math.round(v)),4+i*bw+bw/2,H-22-h);
+  }
+}
+
+/* ---------- loop ---------- */
+var last=0;
+function frame(now){
+  requestAnimationFrame(frame);
+  var dt=Math.min(0.05,(now-last)/1000||0);last=now;
+  if(playing){S.min+=S.speed*dt;if(S.min>=1440)S.min-=1440;syncTime();placeCursor()}
+  var R=calcAny(S.doy,S.min,S.preset,S.tilt,S.az,S.kwc);
+  applyScene(R,dt);
+  if(chartDirty){chartDirty=false;drawChart()}
+  hudT-=dt;if(hudT<=0){hudT=0.1;updateHud(R)}
+  renderer.render(scene,camera);
+}
+
+function initData(){
+  if(!CFG)return;
+  $('datablock').style.display='';
+  if(CFG.capabilities&&CFG.capabilities.editLocation){
+    $('locbox').style.display='';
+    var go=function(){var q=$('q').value.trim();if(!q)return;setState('Recherche…');API.geocode(q).then(function(r){
+      if(!r.length){setState('Adresse introuvable.');return}
+      location.search='?lat='+r[0].lat+'&lon='+r[0].lon}).catch(function(){setState('Recherche impossible.')})};
+    $('go').addEventListener('click',go);$('q').addEventListener('keydown',function(e){if(e.key==='Enter')go()});
+  }
+  if(CFG.arrays&&CFG.arrays.length&&!initData.done){var a=CFG.arrays[0];S.tilt=a.tilt;S.az=a.az;S.kwc=CFG.arrays.reduce(function(s,x){return s+x.kwc},0);
+    ['tilt','az','kwc'].forEach(function(k){$(k).value=S[k];$('o-'+k).textContent=fmts[k](S[k])})}
+  initData.done=true;
+  if(new URLSearchParams(location.search).get('mode')==='reel'||CFG.defaultMode==='reel'){S.doy=Math.max(1,Math.floor((Date.now()-Date.UTC(S.year,0,1))/864e5)-1);syncTime();$('d').value=S.doy;$('o-d').textContent=fmtD(S.doy);setMode('reel')}
+}
+function start(d){
+  d=d||{};
+  Object.keys(defaults).forEach(function(k){if(typeof d[k]==='number'||(k==='preset'&&typeof d[k]==='string'))S[k]=d[k]});
+  wire('t','min');wire('d','doy');wire('tilt','tilt');wire('az','az');wire('kwc','kwc');
+  $('speed').value=String(S.speed);
+  $('speed').addEventListener('change',function(){S.speed=parseFloat(this.value);save()});
+  $('presets').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;S.preset=b.dataset.p;setPresetUI();chartDirty=true;save()});
+  setPresetUI();
+  $('modes').addEventListener('click',function(e){var b=e.target.closest('button');if(b)setMode(b.dataset.m)});
+  $('year').value=S.year;$('o-year').textContent=S.year;
+  $('year').addEventListener('input',function(){S.year=+this.value;$('o-year').textContent=S.year;snowDepthAt.k=null;loadYear(S.year)});
+  ['tilt','az','kwc'].forEach(function(id){$(id).addEventListener('input',function(){if(MODE==='reel')drawAnnual()})});
+  var hudEl=$('hud'),togHud=function(){var o=hudEl.classList.toggle('open');hudEl.setAttribute('aria-expanded',String(o))};
+  hudEl.addEventListener('click',togHud);
+  hudEl.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();togHud()}});
+  var sheet=$('sheet');
+  sheet.addEventListener('click',function(){var o=$('panel').classList.toggle('open');sheet.setAttribute('aria-expanded',String(o));sheet.textContent=o?'Réduire les réglages':'Réglages et courbe';chartDirty=true;requestAnimationFrame(function(){chartDirty=true})});
+  $('play').addEventListener('click',function(){playing=!playing;this.setAttribute('aria-pressed',String(playing));this.textContent=playing?'Pause':'Lecture'});
+  if(hot&&hot.snapshot)save();
+  window.addEventListener('resize',function(){chartDirty=true});
+  if(!renderer)return;
+  API=createApi();
+  var J=function(u){return fetch(u).then(function(r){if(!r.ok)throw 0;return r.json()}).catch(function(){return null})};
+  API.config().catch(function(){return null}).then(function(cfg){
+    CFG=cfg;
+    if(!cfg)return Promise.all([J('terrain.json'),J('map.json')]);
+    return Promise.all([API.terrain(cfg.lat,cfg.lon).catch(function(){return null}),API.map(cfg.lat,cfg.lon).catch(function(){return null})]);
+  }).then(function(res){
+    var t=res[0];MAP=(res[1]&&res[1].roads)?res[1]:null;
+    usedReal=!!(t&&t.h&&t.h.length===t.nr*t.na);
+    DEM=usedReal?t:makeFallbackDEM();
+    if(usedReal){LAT=DEM.lat0*RAD;LON=DEM.lon0}else if(CFG){DEM.lat0=CFG.lat;DEM.lon0=CFG.lon;LAT=CFG.lat*RAD;LON=CFG.lon}
+    $('tag').textContent=usedReal?(MAP?'Relief et plan IGN':'Relief réel IGN'):'Relief inventé';
+    D.hz=usedReal?buildCoreHorizon({terrain:t,map:MAP,refH:4.5}):null;
+    series=null;chartDirty=true;initData();
+    buildScene();wireCamera();placeCam();resize();
+    if(window.ResizeObserver)new ResizeObserver(function(){resize();chartDirty=true}).observe(view);
+    else window.addEventListener('resize',resize);
+    paintTerrain(0,S.doy);
+    requestAnimationFrame(frame);
+  });
+}
+if(hot&&hot.ready)hot.ready(start);else start((hot&&hot.data)||{});
+})();
+</script>
+</body>
+</html>

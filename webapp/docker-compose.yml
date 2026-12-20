@@ -1,0 +1,17 @@
+services:
+  solar-weather-3d:
+    build: { context: .., dockerfile: webapp/Dockerfile }
+    ports: ["8080:8080"]
+    volumes: ["solar3d-data:/data"]
+    environment:
+      DEFAULT_LAT: "45.8992"      # lieu par défaut (modifiable dans l'interface)
+      DEFAULT_LON: "6.1294"
+      ARRAYS: '[{"kwc":3,"tilt":30,"az":180}]'
+      INVERTER_W: "0"             # 0 = pas d'écrêtage
+      # Mode Mesure (optionnel) : Home Assistant par jeton longue durée, ou un CSV (colonnes t UTC, P en W)
+      # HA_URL: "http://homeassistant.local:8123"
+      # HA_TOKEN: "..."
+      # HA_POWER_ENTITIES: "sensor.onduleur_1_puissance,sensor.onduleur_2_puissance"
+      # HA_TEMP_ENTITIES: ""
+      # POWER_CSV: "/data/puissance.csv"
+volumes: { solar3d-data: {} }

@@ -1,0 +1,122 @@
+// Web app : sert l'interface (app/ + core/) et l'API de données, sans dépendance npm.
+// Variables : PORT, DATA_DIR, DEFAULT_LAT, DEFAULT_LON, ARRAYS (JSON), INVERTER_W, POWER_CSV, HA_URL, HA_TOKEN, HA_POWER_ENTITIES, HA_TEMP_ENTITIES
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { getWeather, RateLimited } from '../core/weather.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const env = process.env;
+const DATA = env.DATA_DIR || path.join(ROOT, 'data-cache');
+const DEF = { lat: +(env.DEFAULT_LAT || 45.8992), lon: +(env.DEFAULT_LON || 6.1294) };
+const ARRAYS = env.ARRAYS ? JSON.parse(env.ARRAYS) : [{ kwc: 3, tilt: 30, az: 180 }];
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.css': 'text/css' };
+fs.mkdirSync(DATA, { recursive: true });
+
+const key = (lat, lon) => `${lat.toFixed(4)}_${lon.toFixed(4)}`;
+const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' }); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
+
+// --- relief / plan : génération par terrain/generate.py, une tâche par lieu ---
+const jobs = new Map();
+function ensureTerrain(lat, lon) {
+  const dir = path.join(DATA, key(lat, lon));
+  if (fs.existsSync(path.join(dir, 'terrain.json')) && fs.existsSync(path.join(dir, 'map.json'))) return { dir, ready: true };
+  if (!jobs.has(dir)) {
+    const p = spawn(env.PYTHON || 'python3', ['-I', path.join(ROOT, 'terrain', 'generate.py'), '--lat', String(lat), '--lon', String(lon), '--out', dir], { stdio: 'inherit' });
+    jobs.set(dir, { p, error: null });
+    p.on('exit', c => { if (c === 0) jobs.delete(dir); else jobs.get(dir).error = `code ${c}`; });
+  }
+  const j = jobs.get(dir);
+  if (j.error) { jobs.delete(dir); throw new Error('génération du relief échouée (' + j.error + ')'); }
+  return { dir, ready: false };
+}
+
+// --- cache météo sur disque ---
+const wxCache = {
+  get: k => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'wx_' + k.replace(/[^\w.-]/g, '_') + '.json'))); } catch { return undefined; } },
+  set: (k, v) => fs.writeFileSync(path.join(DATA, 'wx_' + k.replace(/[^\w.-]/g, '_') + '.json'), JSON.stringify(v)),
+};
+
+// --- puissance mesurée : CSV (t UTC ISO ou ms, colonne P en W) ou Home Assistant (WebSocket, statistiques horaires) ---
+function csvPower(file) {
+  const [head, ...lines] = fs.readFileSync(file, 'utf8').trim().split(/\r?\n/), cols = head.split(',');
+  const ti = 0, pi = cols.indexOf('P'), tt = cols.indexOf('temp_c');
+  return lines.map(l => { const c = l.split(','), t = /^\d+$/.test(c[ti]) ? +c[ti] : Date.parse(c[ti].includes('T') || c[ti].endsWith('Z') ? c[ti] : c[ti].replace(' ', 'T') + 'Z'); return { t, p_w: +c[pi], temp_c: tt >= 0 && c[tt] !== '' ? +c[tt] : undefined }; });
+}
+function haStats(start, end) {
+  const url = env.HA_URL.replace(/^http/, 'ws').replace(/\/$/, '') + '/api/websocket';
+  const pw = (env.HA_POWER_ENTITIES || '').split(',').filter(Boolean), tp = (env.HA_TEMP_ENTITIES || '').split(',').filter(Boolean);
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url); let id = 1;
+    const to = setTimeout(() => { ws.close(); reject(new Error('HA: délai dépassé')); }, 60000);
+    ws.onmessage = ev => {
+      const m = JSON.parse(ev.data);
+      if (m.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: env.HA_TOKEN }));
+      else if (m.type === 'auth_ok') ws.send(JSON.stringify({ id: id, type: 'recorder/statistics_during_period', start_time: new Date(start).toISOString(), end_time: new Date(end + 864e5).toISOString(), statistic_ids: [...pw, ...tp], period: 'hour', types: ['mean'] }));
+      else if (m.type === 'auth_invalid') { clearTimeout(to); reject(new Error('HA: jeton refusé')); }
+      else if (m.type === 'result') { clearTimeout(to); ws.close(); m.success ? resolve(m.result) : reject(new Error(m.error?.message)); }
+    };
+    ws.onerror = () => { clearTimeout(to); reject(new Error('HA: connexion impossible')); };
+  }).then(res => {
+    const by = new Map();
+    for (const e of pw) for (const r of res[e] || []) { const o = by.get(r.start) || { t: r.start, p_w: 0 }; o.p_w += r.mean || 0; by.set(r.start, o); }
+    for (const e of tp) { const rows = res[e] || []; for (const r of rows) { const o = by.get(r.start); if (o && r.mean != null) o.temp_c = Math.max(o.temp_c ?? -99, r.mean); } }
+    return [...by.values()].sort((a, b) => a.t - b.t);
+  });
+}
+async function power(start, end) {
+  let rows;
+  if (env.HA_URL && env.HA_TOKEN) rows = await haStats(start, end);
+  else if (env.POWER_CSV) rows = csvPower(env.POWER_CSV);
+  else return null;
+  return rows.filter(r => r.t >= start && r.t <= end + 864e5);
+}
+
+const num = (v, d) => (v == null || v === '' || isNaN(+v) ? d : +v);
+
+export const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://x');
+  try {
+    if (u.pathname.startsWith('/api/')) {
+      const ep = u.pathname.slice(5), q = u.searchParams;
+      const lat = num(q.get('lat'), DEF.lat), lon = num(q.get('lon'), DEF.lon);
+      if (ep === 'config') {
+        const hasPower = !!((env.HA_URL && env.HA_TOKEN) || env.POWER_CSV);
+        return send(res, 200, { lat, lon, arrays: ARRAYS, inverterW: num(env.INVERTER_W, 0) || null, defaultMode: 'reel', capabilities: { measure: hasPower, editLocation: true, geocode: true } });
+      }
+      if (ep === 'terrain' || ep === 'map') {
+        const t = ensureTerrain(lat, lon);
+        if (!t.ready) return send(res, 202, { status: 'generating' });
+        return send(res, 200, fs.readFileSync(path.join(t.dir, ep + '.json')));
+      }
+      if (ep === 'weather') {
+        const rows = await getWeather({ lat, lon, startMs: num(q.get('start'), Date.now() - 864e5), endMs: num(q.get('end'), Date.now()), cache: wxCache });
+        return send(res, 200, rows);
+      }
+      if (ep === 'power') {
+        const rows = await power(num(q.get('start'), 0), num(q.get('end'), Date.now()));
+        return rows ? send(res, 200, rows) : send(res, 404, { error: 'aucune source de mesures' });
+      }
+      if (ep === 'geocode') {
+        const r = await fetch('https://data.geopf.fr/geocodage/search?limit=3&q=' + encodeURIComponent(q.get('q') || ''));
+        const j = await r.json();
+        return send(res, 200, (j.features || []).map(f => ({ label: f.properties.label, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] })));
+      }
+      return send(res, 404, { error: 'inconnu' });
+    }
+    // statique : /core/* depuis core/, le reste depuis app/
+    const rel = decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname);
+    const file = path.normalize(path.join(rel.startsWith('/core/') ? ROOT : path.join(ROOT, 'app'), rel));
+    if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(res, 404, 'introuvable', 'text/plain');
+    return send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
+  } catch (e) {
+    return send(res, e instanceof RateLimited ? 429 : 500, { error: e.message });
+  }
+});
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const port = +(env.PORT || 8080);
+  server.listen(port, () => console.log(`Météo solaire 3D : http://localhost:${port}`));
+}

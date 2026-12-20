@@ -1,0 +1,10 @@
+DOMAIN = "solar_weather_3d"
+CONF_POWER_ENTITIES = "power_entities"
+CONF_TEMP_ENTITIES = "temp_entities"
+CONF_LAT = "latitude"
+CONF_LON = "longitude"
+CONF_ARRAYS = "arrays"          # liste de {kwc, tilt, az}
+CONF_INVERTER_W = "inverter_w"
+PANEL_URL = "solar-weather-3d"
+STATIC_URL = "/solar_weather_3d_static"
+API_URL = "/api/solar_weather_3d"
