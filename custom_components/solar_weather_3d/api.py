@@ -158,7 +158,8 @@ class PowerView(_Base):
             if shifts:
                 _LOGGER.info("Export APsystems : heure recalée %s", shifts)
         for r in imported:
-            by.setdefault(r["t"], {"t": r["t"]})["p_w"] = r["p_w"]
+            o = by.setdefault(r["t"], {"t": r["t"]})
+            o["p_w"], o["src"] = r["p_w"], "csv"
         t0, t1 = int(float(q["start"])), int(float(q["end"])) + 86400_000
         return self.json(sorted((o for o in by.values() if t0 <= o["t"] <= t1 and "p_w" in o), key=lambda o: o["t"]))
 

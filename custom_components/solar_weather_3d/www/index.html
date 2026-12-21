@@ -851,7 +851,7 @@ function loadYear(y){
     return CFG&&CFG.capabilities&&CFG.capabilities.measure?API.power(a,b).catch(function(){return []}):[];
   }).then(function(p){
     D.pw=new Map(p.map(function(r){return [r.t,r]}));D.err=null;
-    setState(D.wx.length+' heures de météo'+(D.pw.size?', '+D.pw.size+' mesures de production':'')+'.');
+    var nc=p.filter(function(r){return r.src==='csv'}).length;setState(D.wx.length+' heures de météo'+(D.pw.size?', '+D.pw.size+' mesures de production'+(nc?' (dont '+nc+' de l’export importé)':''):'')+'.');
   }).catch(function(e){D.err=e;D.wx=null;setState(e.status===429||/429/.test(e.message)?'Quota Open-Meteo atteint, réessaie plus tard.':'Météo indisponible ('+e.message+').')})
     .then(function(){D.loading=false;series=null;chartDirty=true;drawAnnual();var b=$('autocal');if(b)b.disabled=!(D.wx&&D.pw.size)});
 }

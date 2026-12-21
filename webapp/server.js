@@ -113,10 +113,10 @@ async function power(start, end) {
       const al = alignToReference(csvPower(env.POWER_CSV), rows);
       if (Object.keys(al.shifts).length) console.log('Export APsystems : heure recalée', al.shifts);
       const by = new Map(rows.map(r => [r.t, r]));
-      for (const r of al.rows) by.set(r.t, { ...by.get(r.t), ...r });
+      for (const r of al.rows) by.set(r.t, { ...by.get(r.t), ...r, src: 'csv' });
       rows = [...by.values()].sort((a, b) => a.t - b.t);
     }
-  } else if (env.POWER_CSV) rows = csvPower(env.POWER_CSV);
+  } else if (env.POWER_CSV) rows = csvPower(env.POWER_CSV).map(r => ({ ...r, src: 'csv' }));
   else return null;
   return rows.filter(r => r.t >= start && r.t <= end + 864e5);
 }
