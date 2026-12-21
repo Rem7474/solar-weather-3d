@@ -1,3 +1,5 @@
+import { binPower } from './powerbins.js';
+
 // Import d'un export APsystems : « date;heure;datetime;energie_kWh », heure locale (Europe/Paris) de début d'heure,
 // virgule décimale. L'énergie d'une heure en kWh vaut la puissance moyenne en kW de cette heure : p_w = kWh × 1000.
 
@@ -7,8 +9,8 @@ function parisOffsetMin(utcMs) {
     .formatToParts(new Date(utcMs)).reduce((o, x) => (o[x.type] = +x.value, o), {});
   return (Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(utcMs / 60000) * 60000) / 60000;
 }
-function localToUtc(y, mo, d, h) {
-  const guess = Date.UTC(y, mo - 1, d, h);
+function localToUtc(y, mo, d, h, mi = 0, sec = 0) {
+  const guess = Date.UTC(y, mo - 1, d, h, mi, sec);
   let off = parisOffsetMin(guess - 3600e3);
   off = parisOffsetMin(guess - off * 60000);
   return guess - off * 60000;
@@ -17,7 +19,7 @@ function localToUtc(y, mo, d, h) {
 const clean = s => s.replace(/^﻿/, '').trim();
 
 /** Détecte le format d'export (en-tête avec energie_kWh). */
-export const isEnergyCsv = text => /energie[_ ]?kwh/i.test(clean(text).split(/\r?\n/, 1)[0] || '');
+export const isEnergyCsv = text => { const h = clean(text).split(/\r?\n/, 1)[0] || ''; return /energie[_ ]?kwh/i.test(h) && !/puissance/i.test(h); };
 
 /** → [{t, p_w}] (t = début d'heure UTC, ms), trié ; lignes illisibles ignorées. */
 export function parseEnergyCsv(text) {
@@ -58,4 +60,41 @@ export function alignToReference(rows, ref, { maxShift = 3 } = {}) {
     for (const x of list) out.push(shift ? { ...x, t: x.t - shift * 3600e3 } : x); // valeur lue à t+k ⇒ décalage inverse
   }
   return { rows: out.sort((a, b) => a.t - b.t), shifts };
+}
+
+// --- Export à 5 min : « datetime;puissance_W;energie_kWh » (heure locale Europe/Paris, un point par mise à jour) ---
+
+export const isPowerCsv = text => /puissance_w/i.test(clean(text).split(/\r?\n/, 1)[0] || '') && /datetime/i.test(clean(text).split(/\r?\n/, 1)[0] || '');
+
+/** → points [[t_ms UTC, W]] triés (doublons : le dernier gagne). */
+export function parsePowerCsv(text) {
+  const [head, ...lines] = clean(text).split(/\r?\n/), sep = head.includes(';') ? ';' : ',';
+  const cols = head.split(sep).map(c => c.trim().toLowerCase()), id = cols.indexOf('datetime'), ip = cols.findIndex(c => /^puissance/.test(c));
+  if (id < 0 || ip < 0) return [];
+  const by = new Map();
+  for (const l of lines) {
+    const c = l.split(sep), m = /(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(c[id] || ''), w = parseFloat(String(c[ip]).replace(',', '.'));
+    if (!m || !isFinite(w)) continue;
+    by.set(localToUtc(+m[1], +m[2], +m[3], +m[4], +m[5], +(m[6] || 0)), w);
+  }
+  return [...by].sort((a, b) => a[0] - b[0]);
+}
+
+/** Moyennes horaires pondérées par le temps (début d'heure UTC) ; les heures mal couvertes (< 60 %) sont écartées. */
+export function hourlyFromPoints(points) {
+  if (!points.length) return [];
+  const H = 3600e3, start = Math.floor(points[0][0] / H) * H, end = Math.ceil(points.at(-1)[0] / H) * H + H;
+  return binPower({ x: points }, { start, end, step: H, minCover: 0.6 }).rows.map(r => ({ t: r.t, p_w: r.p_w }));
+}
+
+/** Recalage mensuel (décalages issus de alignToReference) appliqué aux points. */
+export function shiftPoints(points, shifts) {
+  if (!Object.keys(shifts).length) return points;
+  return points.map(([t, v]) => [t - (shifts[new Date(t).toISOString().slice(0, 7)] || 0) * 3600e3, v]);
+}
+
+/** Lignes fines à pas régulier (intervalle vérifié) : { rows:[{t, dt, p_w, cover}], intervals, dropped }. */
+export function fineFromPoints(points, step = 300e3) {
+  if (!points.length) return { rows: [], intervals: {}, dropped: 0 };
+  return binPower({ fichier: points }, { start: Math.floor(points[0][0] / step) * step, end: Math.ceil(points.at(-1)[0] / step) * step + step, step });
 }

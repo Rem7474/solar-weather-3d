@@ -20,7 +20,7 @@ from homeassistant.helpers.storage import Store
 from . import terrain_gen
 from .calib import clean_calibration
 from .power_bins import bin_power
-from .power_csv import align_to_reference, load_dir
+from .power_csv import align_to_reference, fine_from_points, load_dir_full, shift_points
 from .const import API_URL, DOMAIN, CONF_ARRAYS, CONF_INVERTER_W, CONF_LAT, CONF_LON, CONF_POWER_ENTITIES, CONF_TEMP_ENTITIES
 from .weather import RateLimited, get_weather
 
@@ -151,10 +151,11 @@ class PowerView(_Base):
                 if t in by and r.get("mean") is not None:
                     by[t]["temp_c"] = max(by[t].get("temp_c", -99), r["mean"])
         # exports APsystems déposés dans <config>/solar_weather_3d/import/*.csv : plus complets que les statistiques, prioritaires
-        imported = await self.hass.async_add_executor_job(load_dir, os.path.join(self.dir, "import"))
+        imported, _pts = await self.hass.async_add_executor_job(load_dir_full, os.path.join(self.dir, "import"))
         ref = [{"t": o["t"], "p_w": o["p_w"]} for o in by.values() if "p_w" in o]
         if imported and ref:  # l'heure du fichier (locale, sans fuseau) est recalée mois par mois sur les statistiques de HA
             imported, shifts = align_to_reference(imported, ref)
+            self.hass.data.setdefault(DOMAIN, {})["_csv_shifts"] = shifts
             if shifts:
                 _LOGGER.info("Export APsystems : heure recalée %s", shifts)
         for r in imported:
@@ -170,13 +171,20 @@ class PowerFineView(_Base):
 
     async def get(self, request):
         pw = list(self.d.get(CONF_POWER_ENTITIES) or [])
-        if not pw:
-            return self.json({"error": "aucune entité de puissance"}, 404)
         q = request.query
         now = datetime.now(timezone.utc)
+        _rows, pts = await self.hass.async_add_executor_job(load_dir_full, os.path.join(self.dir, "import"))
+        if pts:  # export à 5 min déposé dans import/ : toute la période, intervalle vérifié
+            shifts = (self.hass.data.get(DOMAIN) or {}).get("_csv_shifts") or {}
+            f = fine_from_points(shift_points(pts, shifts), min(900, max(60, round(float(q.get("step", 300)) / 60) * 60)) * 1000)
+            a, b = float(q.get("start", 0)), float(q.get("end", now.timestamp() * 1000))
+            f["rows"] = [r for r in f["rows"] if a <= r["t"] < b]
+            return self.json(f)
+        if not pw:
+            return self.json({"error": "aucune entité de puissance"}, 404)
         step = min(900, max(60, round(float(q.get("step", 300)) / 60) * 60)) * 1000
         end = min(float(q.get("end", now.timestamp() * 1000)), now.timestamp() * 1000)
-        start = float(q.get("start", end - 10 * 86400e3))
+        start = max(float(q.get("start", end - 10 * 86400e3)), end - 60 * 86400e3)  # recorder : fenêtre limitée
         start_dt, end_dt = datetime.fromtimestamp(start / 1000, timezone.utc), datetime.fromtimestamp(end / 1000, timezone.utc)
 
         def load():

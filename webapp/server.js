@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { getWeather, RateLimited } from '../core/weather.js';
 import { cleanCalibration } from '../core/obstacles.js';
 import { binPower } from '../core/powerbins.js';
-import { alignToReference, isEnergyCsv, parseEnergyCsv } from '../core/powercsv.js';
+import { alignToReference, fineFromPoints, hourlyFromPoints, isEnergyCsv, isPowerCsv, parseEnergyCsv, parsePowerCsv, shiftPoints } from '../core/powercsv.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const env = process.env;
@@ -43,22 +43,31 @@ const wxCache = {
 };
 
 // --- puissance mesurée : CSV (t UTC ISO ou ms, colonne P en W) ou Home Assistant (WebSocket, statistiques horaires) ---
-function csvPower(spec) {
-  // POWER_CSV : un ou plusieurs fichiers (séparés par des virgules) ou un dossier de *.csv
+// Lit les fichiers (cache par date de modification) : lignes horaires + points bruts à 5 min si le fichier en contient.
+const csvCache = new Map();
+function csvLoad(spec) {
   const files = spec.split(',').map(x => x.trim()).filter(Boolean).flatMap(f => fs.existsSync(f) && fs.statSync(f).isDirectory() ? fs.readdirSync(f).filter(n => /\.csv$/i.test(n)).sort().map(n => path.join(f, n)) : [f]);
-  const by = new Map();
+  const by = new Map(), pts = new Map();
   for (const file of files) {
-    const text = fs.readFileSync(file, 'utf8');
-    let rows;
-    if (isEnergyCsv(text)) rows = parseEnergyCsv(text); // export APsystems : date;heure;datetime;energie_kWh
-    else { // t UTC (ISO ou ms), colonnes P (W) et temp_c optionnelle
-      const [head, ...lines] = text.trim().split(/\r?\n/), cols = head.split(','), pi = cols.indexOf('P'), tt = cols.indexOf('temp_c');
-      rows = lines.map(l => { const c = l.split(','), t = /^\d+$/.test(c[0]) ? +c[0] : Date.parse(c[0].includes('T') || c[0].endsWith('Z') ? c[0] : c[0].replace(' ', 'T') + 'Z'); return { t, p_w: +c[pi], temp_c: tt >= 0 && c[tt] !== '' ? +c[tt] : undefined }; });
+    const mt = fs.statSync(file).mtimeMs; let c = csvCache.get(file);
+    if (!c || c.mt !== mt) {
+      const text = fs.readFileSync(file, 'utf8'); c = { mt, rows: [], points: [] };
+      if (isPowerCsv(text)) { c.points = parsePowerCsv(text); c.rows = hourlyFromPoints(c.points); } // datetime;puissance_W;energie_kWh (5 min)
+      else if (isEnergyCsv(text)) c.rows = parseEnergyCsv(text); // date;heure;datetime;energie_kWh (horaire)
+      else { // t UTC (ISO ou ms), colonnes P (W) et temp_c optionnelle
+        const [head, ...lines] = text.trim().split(/\r?\n/), cols = head.split(','), pi = cols.indexOf('P'), tt = cols.indexOf('temp_c');
+        c.rows = lines.map(l => { const q = l.split(','), t = /^\d+$/.test(q[0]) ? +q[0] : Date.parse(q[0].includes('T') || q[0].endsWith('Z') ? q[0] : q[0].replace(' ', 'T') + 'Z'); return { t, p_w: +q[pi], temp_c: tt >= 0 && q[tt] !== '' ? +q[tt] : undefined }; });
+      }
+      csvCache.set(file, c);
     }
-    for (const r of rows) by.set(r.t, r);
+    for (const r of c.rows) by.set(r.t, r);
+    for (const pt of c.points) pts.set(pt[0], pt);
   }
-  return [...by.values()].sort((a, b) => a.t - b.t);
+  return { rows: [...by.values()].sort((a, b) => a.t - b.t), points: [...pts.values()].sort((a, b) => a[0] - b[0]) };
 }
+const csvPower = spec => csvLoad(spec).rows;
+// Recalage horaire mensuel (heure du fichier sans fuseau) sur les statistiques HA ; mémorisé pour les lignes fines
+let csvShifts = {};
 function haStats(start, end) {
   const url = env.HA_URL.replace(/^http/, 'ws').replace(/\/$/, '') + '/api/websocket';
   const pw = (env.HA_POWER_ENTITIES || '').split(',').filter(Boolean), tp = (env.HA_TEMP_ENTITIES || '').split(',').filter(Boolean);
@@ -102,8 +111,12 @@ function haFine(start, end, step) {
   });
 }
 async function powerFine(start, end, step) {
+  if (env.POWER_CSV) { // points bruts du fichier (5 min) : couvrent toute l'année, intervalle vérifié
+    const { points } = csvLoad(env.POWER_CSV);
+    if (points.length) { const f = fineFromPoints(shiftPoints(points, csvShifts), step); return { ...f, rows: f.rows.filter(r => r.t >= start && r.t < end) }; }
+  }
   if (!(env.HA_URL && env.HA_TOKEN)) return null;
-  return haFine(start, Math.min(end, Date.now()), step);
+  return haFine(Math.max(start, Date.now() - 60 * 864e5), Math.min(end, Date.now()), step); // recorder : fenêtre limitée
 }
 async function power(start, end) {
   let rows;
@@ -111,6 +124,7 @@ async function power(start, end) {
     rows = await haStats(start, end);
     if (env.POWER_CSV) { // export APsystems prioritaire, heure recalée sur les statistiques HA (UTC)
       const al = alignToReference(csvPower(env.POWER_CSV), rows);
+      csvShifts = al.shifts;
       if (Object.keys(al.shifts).length) console.log('Export APsystems : heure recalée', al.shifts);
       const by = new Map(rows.map(r => [r.t, r]));
       for (const r of al.rows) by.set(r.t, { ...by.get(r.t), ...r, src: 'csv' });

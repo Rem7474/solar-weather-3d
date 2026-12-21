@@ -10,11 +10,28 @@ import re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+try:
+    from .power_bins import bin_power
+except ImportError:  # chargé hors paquet (tests)
+    import importlib.util as _u
+    _s = _u.spec_from_file_location("power_bins", os.path.join(os.path.dirname(__file__), "power_bins.py"))
+    _m = _u.module_from_spec(_s); _s.loader.exec_module(_m); bin_power = _m.bin_power
+
 PARIS = ZoneInfo("Europe/Paris")
 
 
+def _head(text: str) -> str:
+    return text.lstrip("\ufeff").split("\n", 1)[0]
+
+
 def is_energy_csv(text: str) -> bool:
-    return bool(re.search(r"energie[_ ]?kwh", text.lstrip("\ufeff").split("\n", 1)[0], re.I))
+    h = _head(text)
+    return bool(re.search(r"energie[_ ]?kwh", h, re.I)) and not re.search(r"puissance", h, re.I)
+
+
+def is_power_csv(text: str) -> bool:
+    h = _head(text)
+    return bool(re.search(r"puissance_w", h, re.I)) and bool(re.search(r"datetime", h, re.I))
 
 
 def parse_energy_csv(text: str) -> list[dict]:
@@ -46,6 +63,73 @@ def parse_energy_csv(text: str) -> list[dict]:
         t = int(local.astimezone(timezone.utc).timestamp() * 1000)
         by[t] = round(kwh * 1000, 3)
     return [{"t": t, "p_w": p} for t, p in sorted(by.items())]
+
+
+def parse_power_csv(text: str) -> list[list]:
+    """Format 5 min « datetime;puissance_W;energie_kWh » → points [[t_ms UTC, W]] triés."""
+    lines = text.lstrip("\ufeff").strip().splitlines()
+    if not lines:
+        return []
+    sep = ";" if ";" in lines[0] else ","
+    cols = [c.strip().lower() for c in lines[0].split(sep)]
+    idt = cols.index("datetime") if "datetime" in cols else -1
+    ip = next((i for i, c in enumerate(cols) if c.startswith("puissance")), -1)
+    if idt < 0 or ip < 0:
+        return []
+    by: dict[int, float] = {}
+    for line in lines[1:]:
+        c = line.split(sep)
+        try:
+            m = re.search(r"(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?", c[idt])
+            w = float(c[ip].replace(",", "."))
+            y, mo, d, h, mi, sec = (int(g or 0) for g in m.groups())
+            t = int(datetime(y, mo, d, h, mi, sec, tzinfo=PARIS).astimezone(timezone.utc).timestamp() * 1000)
+        except (AttributeError, ValueError, IndexError):
+            continue
+        by[t] = w
+    return [[t, w] for t, w in sorted(by.items())]
+
+
+def hourly_from_points(points: list) -> list[dict]:
+    if not points:
+        return []
+    H = 3_600_000
+    start, end = points[0][0] // H * H, -(-points[-1][0] // H) * H + H
+    return [{"t": r["t"], "p_w": r["p_w"]} for r in bin_power({"x": points}, start, end, H, 0.6)["rows"]]
+
+
+def shift_points(points: list, shifts: dict) -> list:
+    if not shifts:
+        return points
+    return [[t - shifts.get(datetime.fromtimestamp(t / 1000, timezone.utc).strftime("%Y-%m"), 0) * 3_600_000, v] for t, v in points]
+
+
+def fine_from_points(points: list, step: int = 300_000) -> dict:
+    if not points:
+        return {"rows": [], "intervals": {}, "dropped": 0}
+    return bin_power({"fichier": points}, points[0][0] // step * step, -(-points[-1][0] // step) * step + step, step)
+
+
+def load_dir_full(folder: str) -> tuple[list[dict], list]:
+    """(lignes horaires, points bruts à 5 min) de tous les *.csv reconnus ; doublon : le dernier fichier gagne."""
+    by: dict[int, dict] = {}
+    pts: dict[int, list] = {}
+    for path in sorted(glob.glob(os.path.join(folder, "*.csv"))):
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                text = f.read()
+        except OSError:
+            continue
+        if is_power_csv(text):
+            points = parse_power_csv(text)
+            for p in points:
+                pts[p[0]] = p
+            for r in hourly_from_points(points):
+                by[r["t"]] = r
+        elif is_energy_csv(text):
+            for r in parse_energy_csv(text):
+                by[r["t"]] = r
+    return [by[t] for t in sorted(by)], [pts[t] for t in sorted(pts)]
 
 
 def load_dir(folder: str) -> list[dict]:

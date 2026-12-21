@@ -72,3 +72,10 @@ L'énergie d'une heure en kWh vaut la puissance moyenne de cette heure : `p_w = 
 - **Intégration HA** : déposer les fichiers dans `<config>/solar_weather_3d/import/`. Ils sont prioritaires sur les statistiques de HA pour les heures qu'ils couvrent.
 
 L'export couvre toute la durée de vie de l'installation, sans les trous de capteur ni l'arrondi des statistiques. La résolution reste horaire ; l'historique fin à 5 min du capteur (rétention du recorder) s'y ajoute pour les derniers jours.
+
+### Export à 5 minutes
+
+Format `datetime;puissance_W;energie_kWh` (heure légale française, un point par mise à jour de l'ECU) : même emplacement que ci-dessus.
+- La puissance est lue point par point ; une valeur n'est valable que 1,5 × l'intervalle médian du fichier. Un silence plus long est un trou : le pas de 5 min correspondant est écarté, jamais interpolé.
+- Le fichier fournit à la fois les moyennes horaires (courbe « Mesurée ») et les pas de 5 min de l'auto-calibration, sur toute la période couverte.
+- Le recalage horaire mensuel s'applique comme pour l'export horaire.

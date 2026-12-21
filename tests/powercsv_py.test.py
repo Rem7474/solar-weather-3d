@@ -12,6 +12,18 @@ class T(unittest.TestCase):
         self.assertEqual(r[1797757200000], 796.124)  # 10 h Paris (hiver) = 09 h UTC
         self.assertEqual(r[1782907200000], 1250.0)  # 14 h Paris (été) = 12 h UTC
 
+    def test_export_5min(self):
+        rows = ["datetime;puissance_W;energie_kWh"]
+        rows += [f"2026-12-20 10:{m:02d}:00;{800 if m < 30 else 400};0,0" for m in range(0, 60, 5)]
+        rows += [f"2026-12-20 11:{m:02d}:00;500;0,0" for m in range(0, 60, 5) if m not in (15, 20)]
+        text = "\r\n".join(rows)
+        self.assertTrue(c.is_power_csv(text) and not c.is_energy_csv(text))
+        pts = c.parse_power_csv(text)
+        self.assertEqual(pts[0][0], 1797757200000 - 3_600_000 * 0 - 0)  # 10 h Paris = 09 h UTC
+        self.assertEqual(c.hourly_from_points(pts)[0]["p_w"], 600)
+        f = c.fine_from_points(pts)
+        self.assertGreaterEqual(f["dropped"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

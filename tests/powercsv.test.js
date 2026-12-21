@@ -27,3 +27,19 @@ test('recalage horaire : un export en heure d’hiver fixe est remis à l’heur
   assert.ok(ref.every(x => m.get(x.t) === x.p_w));
   assert.deepEqual(alignToReference(ref, ref).shifts, {});
 });
+
+import { isPowerCsv, parsePowerCsv, hourlyFromPoints, fineFromPoints } from '../core/powercsv.js';
+test('export à 5 min : points, moyennes horaires, lignes fines avec trous écartés', () => {
+  const rows = ['datetime;puissance_W;energie_kWh'];
+  for (let m = 0; m < 60; m += 5) rows.push(`2026-12-20 10:${String(m).padStart(2, '0')}:00;${m < 30 ? 800 : 400};0,0`);
+  for (let m = 0; m < 60; m += 5) if (m !== 15 && m !== 20) rows.push(`2026-12-20 11:${String(m).padStart(2, '0')}:00;500;0,0`); // trou de 15 min
+  const text = rows.join('\r\n');
+  assert.ok(isPowerCsv(text) && !isEnergyCsv(text));
+  const pts = parsePowerCsv(text);
+  assert.equal(pts[0][0], Date.UTC(2026, 11, 20, 9, 0)); // 10 h Paris = 09 h UTC
+  const h = hourlyFromPoints(pts);
+  assert.equal(h[0].p_w, 600);
+  const f = fineFromPoints(pts);
+  assert.ok(f.dropped >= 1, 'le trou du capteur est détecté');
+  assert.ok(f.rows.every(r => r.p_w === 800 || r.p_w === 400 || r.p_w === 500));
+});
