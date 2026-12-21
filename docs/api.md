@@ -13,3 +13,7 @@
 
 `start`/`end` : ms UTC. Dans HA, le lieu est celui de la configuration ; les paramètres `lat`/`lon` sont ignorés.
 Classes de végétation : 1 conifères, 2 feuillus, 3 mixte, 5 vergers/vignes. Classes de routes : 0 principale … 3 chemin.
+
+## Mode temps réel
+
+`GET power_now` → `{ t, p_w, n, of, age_s }` : somme des états courants des capteurs de puissance (`n` capteurs lisibles sur `of`), `age_s` = ancienneté de la dernière mise à jour. L'interface le lit toutes les 30 s ; au-delà de 15 min sans mise à jour du capteur, la mesure est ignorée.

@@ -128,6 +128,7 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent)}
     <div class="seg" role="radiogroup" aria-label="Source de la météo" id="modes">
       <button type="button" role="radio" data-m="sim" aria-checked="true">Simulée</button>
       <button type="button" role="radio" data-m="reel">Météo réelle</button>
+      <button type="button" role="radio" data-m="live" id="liveBtn" style="display:none">Temps réel</button>
     </div>
     <div id="locbox" style="display:none;margin-top:8px">
       <div class="ctl"><label for="q">Lieu (adresse en France)</label>
@@ -153,6 +154,10 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent)}
     <div class="ctl" style="margin-top:8px"><label for="calScale">Facteur de production <output id="o-calScale"></output></label><input id="calScale" type="range" min="0.5" max="1.8" step="0.01" value="1"></div>
     <div class="play" style="margin-top:6px"><button type="button" id="calSave">Enregistrer</button></div>
     <p class="note" id="calState" style="margin-top:6px"></p>
+  </div>
+  <div id="liveblock" style="display:none">
+    <p class="note" id="liveState">L’heure suit l’horloge ; la production est lue en direct (toutes les 30 s).</p>
+    <div class="play" style="margin-top:6px"><button type="button" id="nowBtn">Revenir à maintenant</button></div>
   </div>
   <div id="yearblock" style="display:none">
     <div class="ctl"><label for="year">Année <output id="o-year"></output></label><input id="year" type="range" min="2020" max="2026" step="1"></div>
@@ -213,7 +218,7 @@ var hot=window.claude&&window.claude.hot;
 
 /* ---------- state ---------- */
 var defaults={preset:'eclaircies',min:690,doy:354,tilt:45,az:143.75,kwc:1.6,speed:30,year:new Date().getFullYear()};
-var CAL={obstacles:[],scale:1},obsGroup=null,MODE='sim',API=null,CFG=null,D={wx:null,wxBy:new Map(),pw:new Map(),hz:null,year:null,loading:false,err:null};
+var LIVE={follow:true,timer:null,p:null,wxAt:0},CAL={obstacles:[],scale:1},obsGroup=null,MODE='sim',API=null,CFG=null,D={wx:null,wxBy:new Map(),pw:new Map(),hz:null,year:null,loading:false,err:null};
 var S=Object.assign({},defaults);
 var playing=false;
 
@@ -324,10 +329,11 @@ function calcReal(doy,min,tilt,az,kwc){
   var r=pvPower(sp,w,tilt,az,kwc,hzF);R.poa=r.poa;R.P=r.P;
   R.poacs=planeOfArray({ghi:cs.ghi,dni:cs.dni,dhi:cs.dhi},sp,tilt,az,{shade:hzF});
   var pm=D.pw.get(Math.floor(utc/HR)*HR);R.Pmeas=pm?pm.p_w/1000:null;R.Tinv=pm?pm.temp_c:null;
+  if(MODE==='live'&&LIVE.p&&Math.abs(utc-Date.now())<15*60e3){R.Pmeas=LIVE.p.p_w/1000;R.live=true}
   return R;
 }
 function calcAny(doy,min,preset,tilt,az,kwc){
-  if(MODE==='reel'&&D.wx){var R=calcReal(doy,min,tilt,az,kwc);if(R)return R}
+  if(isReal()&&D.wx){var R=calcReal(doy,min,tilt,az,kwc);if(R)return R}
   return calc(doy,min,preset,tilt,az,kwc);
 }
 
@@ -787,11 +793,11 @@ function syncTime(){$('t').value=S.min;$('o-t').textContent=fmtT(S.min)}
 
 var series=null,chartKey='';
 function ensureSeries(){
-  var key=[MODE,S.year,D.wx?D.wx.length:0,D.pw.size,S.preset,S.doy,S.tilt,S.az,S.kwc].join('|');
+  var key=[MODE,LIVE.p?Math.floor(LIVE.p.t/30000):0,S.year,D.wx?D.wx.length:0,D.pw.size,S.preset,S.doy,S.tilt,S.az,S.kwc].join('|');
   if(key===chartKey&&series)return;
   chartKey=key;var act=[],cs=[],meas=[],e=0,em=0,mx=0;
   for(var m=0;m<=1440;m+=5){var R=calcAny(S.doy,m,S.preset,S.tilt,S.az,S.kwc),real=!!R.real;var a=real?R.P*1000:R.poa,c=real?Math.min(R.poacs/Math.max(R.poa,1e-6),50)*R.P*1000:R.poacs;if(real&&R.poa<1)c=0;act.push(a);cs.push(c);if(real){meas.push(R.Pmeas==null?null:R.Pmeas*1000);if(R.Pmeas!=null)em+=R.Pmeas*5/60;mx=Math.max(mx,R.Pmeas==null?0:R.Pmeas*1000)}if(m<1440)e+=R.P*5/60;mx=Math.max(mx,a,c)}
-  series={act:act,cs:cs,meas:meas.length&&meas.some(function(v){return v!=null})?meas:null,mx:mx,real:MODE==='reel'&&!!D.wx};
+  series={act:act,cs:cs,meas:meas.length&&meas.some(function(v){return v!=null})?meas:null,mx:mx,real:isReal()&&!!D.wx};
   $('energy').textContent=series.meas?'simulé '+nf(e,1)+' kWh · mesuré '+nf(em,1)+' kWh':nf(e,1)+' kWh sur la journée';
   $('chart-title').textContent=series.real?'Production (W)':'Éclairement sur les panneaux';
   $('lg-act').textContent=series.real?'Simulée, météo réelle':'Simulé, météo choisie';
@@ -837,7 +843,7 @@ function updateHud(R){
   $('h-temp').textContent=nf(R.w.temp,1)+' °C';
   $('h-poa').textContent=nf(R.poa,0)+' W/m²';
   $('h-kwc').textContent='Production ('+nf(S.kwc,1)+' kWc)';
-  $('h-prod').textContent=nf(R.P,2)+' kW'+(R.Pmeas!=null?' · mesuré '+nf(R.Pmeas,2):'');
+  $('h-prod').textContent=nf(R.P,2)+' kW'+(R.Pmeas!=null?(R.live?' · direct ':' · mesuré ')+nf(R.Pmeas,2):'');
 }
 
 /* ---------- données : chargement et bascule de mode ---------- */
@@ -937,12 +943,41 @@ function initCalibration(){
       .catch(function(e){calState(e.status===403?'Enregistrement réservé aux administrateurs.':'Enregistrement impossible ('+e.message+').')});
   });
 }
+function isReal(){return MODE==='reel'||MODE==='live'}
+function nowLocal(){
+  var p=new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Paris',hourCycle:'h23',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric'}).formatToParts(new Date()).reduce(function(o,x){o[x.type]=+x.value;return o},{});
+  return {year:p.year,doy:Math.round((Date.UTC(p.year,p.month-1,p.day)-Date.UTC(p.year,0,1))/864e5)+1,min:p.hour*60+p.minute};
+}
+function goNow(){
+  var n=nowLocal();S.year=n.year;S.doy=n.doy;S.min=n.min;syncTime();$('d').value=S.doy;$('o-d').textContent=fmtD(S.doy);
+  chartDirty=true;LIVE.follow=true;$('nowBtn').disabled=true;
+}
+function liveText(){
+  var p=LIVE.p,el=$('liveState');
+  if(!p){el.textContent='Mesure en direct indisponible (capteur ou connexion).';return}
+  var age=p.age_s==null?0:p.age_s;
+  el.textContent=age>900?'Le capteur ne répond plus depuis '+Math.round(age/60)+' min : mesure en direct ignorée.':'Direct : '+nf(p.p_w/1000,2)+' kW'+(p.of&&p.n<p.of?' ('+p.n+'/'+p.of+' capteurs)':'')+', mis à jour il y a '+Math.max(0,Math.round(age))+' s.';
+}
+function liveTick(){
+  if(MODE!=='live')return;
+  if(LIVE.follow)goNow();
+  if(Date.now()-LIVE.wxAt>30*60e3){LIVE.wxAt=Date.now();var y=S.year;D.year=null;loadYear(y).then(function(){series=null;chartDirty=true})}
+  API.powerNow().then(function(p){LIVE.p=(p&&(p.age_s==null||p.age_s<=900))?p:null;liveText();if(!LIVE.p&&p)$('liveState').textContent=$('liveState').textContent;series=null;chartDirty=true})
+    .catch(function(){LIVE.p=null;liveText()});
+}
+function liveStop(){if(LIVE.timer){clearInterval(LIVE.timer);LIVE.timer=null}LIVE.p=null}
 function setMode(m){
   MODE=m;Array.prototype.forEach.call($('modes').children,function(b){b.setAttribute('aria-checked',String(b.dataset.m===m))});
   $('simblock').style.display=m==='sim'?'':'none';$('yearblock').style.display=m==='reel'?'':'none';
-  $('annual').style.display=m==='reel'?'':'none';
-  if(m==='reel'){loadYear(S.year)}else{series=null;chartDirty=true}
-  $('tag').textContent=(usedReal?(MAP?'Relief et plan IGN':'Relief réel IGN'):'Relief inventé')+(m==='reel'?', météo réelle':', météo simulée');
+  $('annual').style.display=m==='reel'?'':'none';$('liveblock').style.display=m==='live'?'':'none';
+  liveStop();
+  if(m==='live'){
+    var n0=nowLocal();S.year=n0.year;$('year').value=S.year;$('o-year').textContent=S.year;
+    playing=false;$('play').setAttribute('aria-pressed','false');$('play').textContent='Lecture';
+    LIVE.wxAt=Date.now();
+    loadYear(S.year).then(function(){if(MODE!=='live')return;goNow();liveTick();LIVE.timer=setInterval(liveTick,30000)});
+  }else if(m==='reel'){loadYear(S.year)}else{series=null;chartDirty=true}
+  $('tag').textContent=(usedReal?(MAP?'Relief et plan IGN':'Relief réel IGN'):'Relief inventé')+(m==='live'?', temps réel':m==='reel'?', météo réelle':', météo simulée');
 }
 function drawAnnual(){
   var cv=$('chart2');if(!cv||!D.wx||!CFG)return;
@@ -976,7 +1011,7 @@ function frame(now){
 
 function initData(){
   if(!CFG)return;
-  $('datablock').style.display='';
+  $('datablock').style.display='';$('liveBtn').style.display='';
   if(CFG.capabilities&&CFG.capabilities.editLocation){
     $('locbox').style.display='';
     var go=function(){var q=$('q').value.trim();if(!q)return;setState('Recherche…');API.geocode(q).then(function(r){
@@ -987,7 +1022,7 @@ function initData(){
   if(CFG.arrays&&CFG.arrays.length&&!initData.done){var a=CFG.arrays[0];S.tilt=a.tilt;S.az=a.az;S.kwc=CFG.arrays.reduce(function(s,x){return s+x.kwc},0);
     ['tilt','az','kwc'].forEach(function(k){$(k).value=S[k];$('o-'+k).textContent=fmts[k](S[k])})}
   initData.done=true;
-  if(new URLSearchParams(location.search).get('mode')==='reel'||CFG.defaultMode==='reel'){S.doy=Math.max(1,Math.floor((Date.now()-Date.UTC(S.year,0,1))/864e5)-1);syncTime();$('d').value=S.doy;$('o-d').textContent=fmtD(S.doy);setMode('reel')}
+  if(new URLSearchParams(location.search).get('mode')==='live'){S.year=nowLocal().year;setMode('live')}else if(new URLSearchParams(location.search).get('mode')==='reel'||CFG.defaultMode==='reel'){S.doy=Math.max(1,Math.floor((Date.now()-Date.UTC(S.year,0,1))/864e5)-1);syncTime();$('d').value=S.doy;$('o-d').textContent=fmtD(S.doy);setMode('reel')}
 }
 function start(d){
   d=d||{};
@@ -997,6 +1032,9 @@ function start(d){
   $('speed').addEventListener('change',function(){S.speed=parseFloat(this.value);save()});
   $('presets').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;S.preset=b.dataset.p;setPresetUI();chartDirty=true;save()});
   setPresetUI();
+  $('nowBtn').addEventListener('click',function(){goNow();liveTick()});
+  ['t','d'].forEach(function(id){$(id).addEventListener('input',function(){if(MODE==='live'){LIVE.follow=false;$('nowBtn').disabled=false}})});
+  $('play').addEventListener('click',function(){if(MODE==='live'){LIVE.follow=false;$('nowBtn').disabled=false}});
   $('modes').addEventListener('click',function(e){var b=e.target.closest('button');if(b)setMode(b.dataset.m)});
   $('year').value=S.year;$('o-year').textContent=S.year;
   $('year').addEventListener('input',function(){S.year=+this.value;$('o-year').textContent=S.year;snowDepthAt.k=null;loadYear(S.year)});

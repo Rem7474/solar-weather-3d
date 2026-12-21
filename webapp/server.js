@@ -118,6 +118,15 @@ async function powerFine(start, end, step) {
   if (!(env.HA_URL && env.HA_TOKEN)) return null;
   return haFine(Math.max(start, Date.now() - 60 * 864e5), Math.min(end, Date.now()), step); // recorder : fenêtre limitée
 }
+// puissance instantanée actuelle (états courants des capteurs, API REST de HA)
+async function powerNow() {
+  if (!(env.HA_URL && env.HA_TOKEN)) return null;
+  const pw = (env.HA_POWER_ENTITIES || '').split(',').filter(Boolean), base = env.HA_URL.replace(/\/$/, '');
+  const got = await Promise.all(pw.map(e => fetch(`${base}/api/states/${encodeURIComponent(e)}`, { headers: { Authorization: 'Bearer ' + env.HA_TOKEN }, signal: AbortSignal.timeout(10000) }).then(r => r.ok ? r.json() : null).catch(() => null)));
+  let total = 0, n = 0, last = 0;
+  for (const g of got) { const v = parseFloat(g?.state); if (!Number.isFinite(v)) continue; total += v; n++; last = Math.max(last, Date.parse(g.last_updated) || 0); }
+  return n ? { t: Date.now(), p_w: Math.round(total * 10) / 10, n, of: pw.length, age_s: Math.round((Date.now() - last) / 1000) } : null;
+}
 async function power(start, end) {
   let rows;
   if (env.HA_URL && env.HA_TOKEN) {
@@ -156,6 +165,10 @@ export const server = http.createServer(async (req, res) => {
       if (ep === 'weather') {
         const rows = await getWeather({ lat, lon, startMs: num(q.get('start'), Date.now() - 864e5), endMs: num(q.get('end'), Date.now()), cache: wxCache });
         return send(res, 200, rows);
+      }
+      if (ep === 'power_now') {
+        const r = await powerNow();
+        return r ? send(res, 200, r) : send(res, 404, { error: 'puissance instantanée indisponible' });
       }
       if (ep === 'import_status') {
         if (!env.POWER_CSV) return send(res, 200, { dir: null, files: [] });

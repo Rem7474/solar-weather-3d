@@ -165,6 +165,33 @@ class PowerView(_Base):
         return self.json(sorted((o for o in by.values() if t0 <= o["t"] <= t1 and "p_w" in o), key=lambda o: o["t"]))
 
 
+class PowerNowView(_Base):
+    """Puissance instantanée actuelle : somme des états courants des capteurs configurés (mode temps réel)."""
+    url, name = f"{API_URL}/power_now", "api:solar_weather_3d:power_now"
+
+    async def get(self, request):
+        pw = list(self.d.get(CONF_POWER_ENTITIES) or [])
+        if not pw:
+            return self.json({"error": "aucune entité de puissance"}, 404)
+        total, n, last = 0.0, 0, None
+        for e in pw:
+            st = self.hass.states.get(e)
+            if st is None:
+                continue
+            try:
+                v = float(st.state)
+            except (TypeError, ValueError):
+                continue
+            if v != v or abs(v) == float("inf"):
+                continue
+            total, n = total + v, n + 1
+            last = st.last_updated if last is None or st.last_updated > last else last
+        if not n:
+            return self.json({"error": "capteurs indisponibles"}, 404)
+        now = datetime.now(timezone.utc)
+        return self.json({"t": int(now.timestamp() * 1000), "p_w": round(total, 1), "n": n, "of": len(pw), "age_s": int((now - last).total_seconds())})
+
+
 class ImportStatusView(_Base):
     """Fichiers présents dans <config>/solar_weather_3d/import/ et format reconnu (diagnostic)."""
     url, name = f"{API_URL}/import_status", "api:solar_weather_3d:import_status"
@@ -221,5 +248,5 @@ class PowerFineView(_Base):
 
 
 def register_views(hass: HomeAssistant, entry) -> None:
-    for v in (ConfigView, WeatherView, PowerView, PowerFineView, ImportStatusView, CalibrationView, TerrainView):
+    for v in (ConfigView, WeatherView, PowerView, PowerFineView, PowerNowView, ImportStatusView, CalibrationView, TerrainView):
         hass.http.register_view(v(hass, entry))
