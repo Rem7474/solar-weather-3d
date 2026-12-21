@@ -922,7 +922,7 @@ function initCalibration(){
       }else note=' (historique fin indisponible : moyennes horaires seulement)';
       var r=autoCalibrate({install:inst,measured:measured,weather:D.wx});
       btn.disabled=false;
-      if(r.reason||!r.scale){calState((r.reason?r.reason.charAt(0).toUpperCase()+r.reason.slice(1):'Calibration impossible')+' ('+(r.hours||0)+' h analysées).'+note);return}
+      if(r.reason||!r.scale){CAL.obstacles=CAL.obstacles.filter(function(o){return o.label!=='auto'});syncCalUI();onCalChange();note+=' Les anciens obstacles « auto » sont retirés (pense à enregistrer).';calState((r.reason?r.reason.charAt(0).toUpperCase()+r.reason.slice(1):'Calibration impossible')+' ('+(r.hours||0)+' h analysées).'+note);return}
       CAL.scale=Math.round(r.scale*100)/100;
       CAL.obstacles=CAL.obstacles.filter(function(o){return o.label!=='auto'}).concat(r.obstacles.map(function(o){return {az_from:o.az_from,az_to:o.az_to,el:o.el,label:'auto',factor:o.factor,hours:o.hours}}));
       syncCalUI();onCalChange();
