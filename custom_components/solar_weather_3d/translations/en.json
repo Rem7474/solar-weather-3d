@@ -1,0 +1,40 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Solar Weather 3D",
+        "description": "Production entities, location and panel orientation. Terrain and map are generated on first display (France only, IGN data).",
+        "data": {
+          "power_entities": "Power sensors (W), one per channel or per inverter",
+          "temp_entities": "Inverter temperature sensors (optional)",
+          "latitude": "Latitude",
+          "longitude": "Longitude",
+          "kwc": "Total peak power",
+          "tilt": "Tilt",
+          "az": "Azimuth (0 = north, 90 = east, 180 = south)",
+          "inverter_w": "Total AC inverter power (0 = no clipping)"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Only one installation is supported."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Solar Weather 3D",
+        "data": {
+          "power_entities": "Power sensors (W)",
+          "temp_entities": "Temperature sensors (optional)",
+          "latitude": "Latitude",
+          "longitude": "Longitude",
+          "kwc": "Total peak power",
+          "tilt": "Tilt",
+          "az": "Azimuth",
+          "inverter_w": "Total AC inverter power (0 = no clipping)"
+        }
+      }
+    }
+  }
+}

@@ -17,20 +17,22 @@ from homeassistant.helpers.storage import Store
 
 from . import terrain_gen
 from .calib import clean_calibration
-from .const import API_URL, CONF_ARRAYS, CONF_INVERTER_W, CONF_LAT, CONF_LON, CONF_POWER_ENTITIES, CONF_TEMP_ENTITIES
+from .const import API_URL, DOMAIN, CONF_ARRAYS, CONF_INVERTER_W, CONF_LAT, CONF_LON, CONF_POWER_ENTITIES, CONF_TEMP_ENTITIES
 from .weather import RateLimited, get_weather
 
 
 class _Base(HomeAssistantView):
     requires_auth = True
 
-    def __init__(self, hass: HomeAssistant, entry) -> None:
-        self.hass, self.entry = hass, entry
+    def __init__(self, hass: HomeAssistant, entry=None) -> None:
+        self.hass = hass
         self.dir = hass.config.path("solar_weather_3d")
 
     @property
     def d(self):
-        return {**self.entry.data}
+        # les routes ne sont enregistrées qu'une fois : on relit toujours l'entrée courante (rechargement, réinstallation)
+        entries = self.hass.config_entries.async_entries(DOMAIN)
+        return {**entries[0].data} if entries else {}
 
     def point(self):
         return float(self.d[CONF_LAT]), float(self.d[CONF_LON])

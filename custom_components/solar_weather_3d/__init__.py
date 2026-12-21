@@ -16,17 +16,20 @@ PLATFORMS: list[str] = []
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     here = os.path.dirname(__file__)
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = entry
-    await hass.http.async_register_static_paths(
-        [StaticPathConfig(STATIC_URL, os.path.join(here, "www"), cache_headers=False)]
-    )
-    register_views(hass, entry)
+    data = hass.data.setdefault(DOMAIN, {})
+    data[entry.entry_id] = entry
+    if not data.get("_http_registered"):  # routes HTTP : une seule fois par démarrage de HA (pas à chaque rechargement)
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(STATIC_URL, os.path.join(here, "www"), cache_headers=False)]
+        )
+        register_views(hass, entry)
+        data["_http_registered"] = True
     await panel_custom.async_register_panel(
         hass,
         webcomponent_name="solar-weather-3d-panel",
         frontend_url_path=PANEL_URL,
         sidebar_title="Météo solaire",
-        sidebar_icon="mdi:weather-sunny",
+        sidebar_icon="mdi:solar-power-variant",
         module_url=f"{STATIC_URL}/panel.js",
         embed_iframe=False,
         require_admin=False,

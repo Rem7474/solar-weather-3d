@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Météo solaire 3D">
+<rect width="256" height="256" rx="56" fill="#1c2431"/>
+<g><polygon points="176,66 218.5,83.6 193.6,108.5" fill="#f3a43a"/><polygon points="176,66 193.6,108.5 158.4,108.5" fill="#d97a12"/><polygon points="176,66 158.4,108.5 133.5,83.6" fill="#e8901f"/><polygon points="176,66 133.5,83.6 133.5,48.4" fill="#c46c0e"/><polygon points="176,66 133.5,48.4 158.4,23.5" fill="#f0a030"/><polygon points="176,66 158.4,23.5 193.6,23.5" fill="#d97a12"/><polygon points="176,66 193.6,23.5 218.5,48.4" fill="#e8901f"/><polygon points="176,66 218.5,48.4 218.5,83.6" fill="#c46c0e"/></g>
+<polygon points="40,206 40,142 128,142 128,206" fill="#cfc9ba"/>
+<polygon points="128,206 128,142 216,142 216,206" fill="#e9e6dd"/>
+<polygon points="28,146 84,92 128,146" fill="#4b5d7c"/>
+<polygon points="84,92 216,92 228,146 128,146" fill="#33415a"/>
+<polygon points="102,104 202,104 212,138 118,138" fill="#14243f"/>
+<polygon points="102,104 152,104 148,138 118,138" fill="#1f3a66"/>
+<g stroke="#5d7fb5" stroke-width="1.5" opacity=".8"><line x1="127" y1="104" x2="133" y2="138"/><line x1="152" y1="104" x2="148" y2="138"/><line x1="177" y1="104" x2="180" y2="138"/><line x1="110" y1="121" x2="207" y2="121"/></g>
+<polygon points="64,206 64,170 92,170 92,206" fill="#8a6a45"/>
+<polygon points="150,160 190,160 190,184 150,184" fill="#3b4a63"/>
+</svg>

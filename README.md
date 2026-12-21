@@ -32,4 +32,6 @@ Azimut en compas (0 = nord, 90 = est, 180 = sud). Temps en UTC (`t` = début de 
 
 Détails : [architecture](docs/architecture.md) · [API](docs/api.md) · [modèle et étalonnage](docs/modele.md).
 
+Aucun appel à un CDN ni à une police externe : three.js est embarqué (`app/vendor`), l’interface fonctionne hors ligne (hors météo et IGN).
+
 Licence MIT. Aucune donnée personnelle dans le dépôt : relief, plan et météo sont générés et mis en cache à l'exécution.

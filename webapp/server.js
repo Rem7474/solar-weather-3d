@@ -13,7 +13,7 @@ const env = process.env;
 const DATA = env.DATA_DIR || path.join(ROOT, 'data-cache');
 const DEF = { lat: +(env.DEFAULT_LAT || 45.8992), lon: +(env.DEFAULT_LON || 6.1294) };
 const ARRAYS = env.ARRAYS ? JSON.parse(env.ARRAYS) : [{ kwc: 3, tilt: 30, az: 180 }];
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.css': 'text/css' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.css': 'text/css', '.svg': 'image/svg+xml' };
 fs.mkdirSync(DATA, { recursive: true });
 
 const key = (lat, lon) => `${lat.toFixed(4)}_${lon.toFixed(4)}`;

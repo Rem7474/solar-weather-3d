@@ -3,11 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Maquette météo solaire</title>
-<meta name="claude:search" content="Maquette 3D low poly d'une maison de montagne avec panneaux solaires, soleil, nuages, pluie et neige. On fait glisser l'heure, le jour, la météo, l'inclinaison et l'orientation des panneaux pour voir l'éclairement et la production simulés. Données de démonstration, style jeu vidéo low poly, simulateur solaire.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<title>Météo solaire 3D</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <style>
 :root{--bg:#eeece6;--panel:#faf9f6;--ink:#1c2431;--muted:#5b6574;--line:#d8d4c9;--accent:#d97a12;--on-accent:#fff;--hud:rgba(250,249,246,.86);--ctl:#e9e6dd}
 /* layout idea: full-bleed 3D view with an instrument panel on the right (wide) or below (phone) */
@@ -70,7 +67,7 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 'DM Sans',system-ui,-ap
     <div class="prod"><span id="h-kwc">Production</span><b id="h-prod">-</b></div>
   </div>
   <div class="compass" aria-hidden="true"><i id="needle"></i><span>N</span></div>
-  <div class="tag" id="tag">Chargement du relief</div>
+  <div class="tag" id="tag">Chargement du relief (la première fois : environ 2 min)</div>
   <div id="fail">Le rendu 3D n'a pas pu démarrer sur cet appareil (WebGL indisponible).</div>
 </section>
 <style>
@@ -182,7 +179,7 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent)}
 </aside>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="vendor/three.min.js"></script>
 <script type="module">
 import {sunPosition,clearSky,planeOfArray,horizonFactor,arrayPower,cellTemp} from './core/solar.js';
 import {buildHorizon as buildCoreHorizon} from './core/horizon.js';
