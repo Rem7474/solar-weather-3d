@@ -10,7 +10,7 @@ Les mesures viennent des statistiques horaires ou journalières du recorder (`re
 
 ## Résultats sur l'installation de référence (4 canaux de 0,4 kWc, écrêtage 365 W par canal)
 
-Hypothèse de départ : 45° d'inclinaison, 130° d'azimut (plan déclaré dans Forecast.Solar).
+Hypothèse de départ : 45° d'inclinaison, 130° d'azimut (plan déclaré dans Forecast.Solar). Valeur retenue ensuite : azimut compas **143,75°** (−36,25° en convention Forecast.Solar : 0 = sud, est négatif), cohérent avec l'axe long de l'empreinte du bâtiment (≈ 141°) ; inclinaison entre 40° et 50°, non discriminée par ces données.
 
 **Moyennes journalières, 192 jours (30 mai – 20 déc. 2026)**, capteur figé et jours hors ligne exclus :
 
@@ -33,9 +33,21 @@ La corrélation journalière est bonne mais ne discrimine pas l'orientation : la
 
 Le pic mesuré tombe à 10–11 h UTC, soit environ 45 minutes avant le midi solaire (≈ 11 h 36 UTC), ce qui indique un azimut proche du sud, légèrement à l'est (≈ 160–175°), et non 130°. Ce résultat ne dépend pas de l'inclinaison.
 
+## Azimut 143,75° : ce que disent les mesures
+
+Mesuré / modèle par heure UTC (moyenne des journées claires des 15 et 16 décembre, 45°, 0,4 kWc par canal, rendement 0,82) :
+
+| Heure UTC | 8 | 9 | 10 | 11 | 12 | 13 | 14 |
+|---|---|---|---|---|---|---|---|
+| Rapport | 0,27 | 0,87 | 1,29 | 1,35 | 1,29 | 1,07 | 1,22 |
+| Soleil (élév. / azimut) | 9° / 139° | 15° / 151° | 19° / 165° | 21° / 180° | 19° / 194° | 16° / 208° | 10° / 221° |
+
+- **Ombre du matin** : la production est à 27 % du modèle à 8 h et 87 % à 9 h. Le masque calculé (relief + BD TOPO) donne 5–6° à 140–150° : l'obstacle responsable, au sud-est entre 140° et 150° d'azimut et vers 12–17° de hauteur, n'est pas dans la BD TOPO. Le masque calculé donne 17–30° vers 120–130° seulement.
+- **Puissance** : de 10 h à 12 h, le modèle est ~30 % sous la mesure quelle que soit l'inclinaison de 40° à 50°. En été, avec 0,4 kWc par canal, il est ~17–21 % sous la mesure ; avec 0,5 kWc par canal, l'été est juste (+4 % / −1 %) mais décembre est surestimé (+39 à +43 %), car l'ombre du matin et les jours couverts ne sont pas modélisés. La puissance crête réelle des modules (≈ 0,4 ou plus) est à vérifier sur la fiche technique.
+
 ## Limites
 
-- Deux journées d'hiver seulement : inclinaison et azimut sont partiellement dégénérés ; des journées claires de mars et de septembre sépareraient les deux.
+- Deux journées claires seulement : inclinaison et azimut sont partiellement dégénérés ; des journées claires de mars et de septembre sépareraient les deux.
 - L'ombre du matin (production à 8 h UTC nettement sous le modèle) reste non expliquée par le masque calculé (relief et obstacles BD TOPO).
 - Le biais d'été (−19 %) demande des profils horaires de journées écrêtées : le modèle sous-estime les épaules de la courbe, ce qui peut venir du rendement (0,82) ou de la puissance crête réelle des modules.
 - Valider l'horodatage : le décalage d'une heure n'est pas nécessaire avec les statistiques HA alignées en UTC.

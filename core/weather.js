@@ -49,6 +49,7 @@ async function getJson(url, { fetchFn = fetch, retries = 3, sleep = ms => new Pr
       await sleep(5000 * 2 ** k);
       continue;
     }
+    if (r.status >= 500 && k < retries) { await sleep(2000 * 2 ** k); continue; } // erreur serveur passagère
     if (!r.ok) throw new Error(`HTTP ${r.status} ${url}`);
     return r.json();
   }

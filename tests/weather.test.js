@@ -36,3 +36,10 @@ test('cache : second appel sans réseau ; 429 quotidien → cache périmé servi
   assert.equal(b.length, 2);
   await assert.rejects(getWeather({ ...args, cache: memoryCache(), fetchFn: limited }), RateLimited);
 });
+
+test('erreur 503 passagère : nouvel essai', async () => {
+  let n = 0;
+  const f = async () => (++n < 3 ? { ok: false, status: 503, text: async () => '' } : { ok: true, status: 200, json: async () => om });
+  const r = await getWeather({ lat: 45.9, lon: 6.13, startMs: Date.UTC(2026, 11, 14), endMs: Date.UTC(2026, 11, 14), cache: memoryCache(), now: Date.UTC(2027, 0, 1), fetchFn: f, sleep: async () => {} });
+  assert.equal(n, 3); assert.equal(r.length, 2);
+});
