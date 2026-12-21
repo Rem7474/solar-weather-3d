@@ -894,7 +894,7 @@ function renderObsList(){
       inp.addEventListener('change',function(){var v=parseFloat(inp.value);if(!isFinite(v))return;o[f[0]]=f[0]==='el'?Math.min(80,Math.max(0,v)):((v%360)+360)%360;o.label=o.label==='auto'?'auto':o.label;onCalChange()});
       lab.appendChild(inp);row.appendChild(lab);
     });
-    if(o.label==='auto'){var tg=document.createElement('span');tg.className='note';tg.textContent='auto';row.appendChild(tg)}
+    if(o.label==='auto'){var tg=document.createElement('span');tg.className='note';tg.textContent='auto'+(o.factor!=null?' · production ×'+o.factor.toFixed(2)+' derrière':'')+(o.hours?' ('+o.hours+' h)':'');tg.title='Part de la production qui subsiste, en médiane, quand le soleil est derrière cet obstacle ; heures observées.';row.appendChild(tg)}
     var del=document.createElement('button');del.type='button';del.textContent='Supprimer';del.setAttribute('aria-label','Supprimer l’obstacle '+(i+1));
     del.addEventListener('click',function(){CAL.obstacles.splice(i,1);renderObsList();onCalChange()});
     row.appendChild(del);box.appendChild(row);
@@ -911,9 +911,9 @@ function initCalibration(){
     if(!D.wx||!D.pw.size){calState('Il faut la météo réelle et des mesures de production.');return}
     var inst={lat:DEM.lat0,lon:DEM.lon0,arrays:CFG.arrays,inverterW:CFG.inverterW||0,horizonFn:(D.hzBase||D.hz).fn};
     var r=autoCalibrate({install:inst,measured:Array.from(D.pw.values()),weather:D.wx});
-    if(r.reason||!r.scale){calState('Pas assez d’heures de ciel clair pour calibrer ('+(r.hours||0)+').');return}
+    if(r.reason||!r.scale){calState((r.reason?r.reason.charAt(0).toUpperCase()+r.reason.slice(1):'Calibration impossible')+' ('+(r.hours||0)+' h analysées).');return}
     CAL.scale=Math.round(r.scale*100)/100;
-    CAL.obstacles=CAL.obstacles.filter(function(o){return o.label!=='auto'}).concat(r.obstacles.map(function(o){return {az_from:o.az_from,az_to:o.az_to,el:o.el,label:'auto'}}));
+    CAL.obstacles=CAL.obstacles.filter(function(o){return o.label!=='auto'}).concat(r.obstacles.map(function(o){return {az_from:o.az_from,az_to:o.az_to,el:o.el,label:'auto',factor:o.factor,hours:o.hours}}));
     syncCalUI();onCalChange();
     calState(r.hours+' heures de ciel clair analysées, '+r.shaded+' ombrées : facteur ×'+CAL.scale.toFixed(2)+', '+r.obstacles.length+' obstacle(s). Vérifie puis enregistre.');
   });

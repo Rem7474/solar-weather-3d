@@ -27,6 +27,11 @@ def clean_obstacles(items: Any) -> list[dict]:
         item = {"az_from": a % 360, "az_to": b % 360, "el": el}
         if o.get("label"):
             item["label"] = str(o["label"])[:40]
+        f, h = _num(o.get("factor")), _num(o.get("hours"))
+        if f is not None:
+            item["factor"] = round(min(1.5, max(0.0, f)), 2)
+        if h is not None:
+            item["hours"] = int(min(9999, max(0, h)))
         out.append(item)
     return out
 

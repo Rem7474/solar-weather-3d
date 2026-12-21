@@ -9,6 +9,8 @@ export function cleanObstacles(list) {
   return (Array.isArray(list) ? list : []).map(o => ({
     az_from: mod360(+o.az_from), az_to: mod360(+o.az_to), el: clamp(+o.el, 0, 80),
     ...(o.label ? { label: String(o.label).slice(0, 40) } : {}),
+    ...(isFinite(+o.factor) && o.factor != null ? { factor: +clamp(+o.factor, 0, 1.5).toFixed(2) } : {}),
+    ...(isFinite(+o.hours) && o.hours != null ? { hours: Math.round(clamp(+o.hours, 0, 9999)) } : {}),
   })).filter(o => isFinite(o.az_from) && isFinite(o.az_to) && isFinite(o.el) && o.el > 0);
 }
 

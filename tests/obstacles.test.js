@@ -56,3 +56,9 @@ test('auto-calibration : pas assez de données → rien d\'inventé', () => {
   const r = autoCalibrate({ install, measured: measured.slice(0, 3), weather });
   assert.equal(r.obstacles.length, 0); assert.equal(r.scale, 1);
 });
+
+test('cleanObstacles conserve le facteur et les heures observées', () => {
+  const [o] = cleanObstacles([{ az_from: 10, az_to: 20, el: 12, label: 'auto', factor: 0.4567, hours: 7.4 }]);
+  assert.equal(o.factor, 0.46);
+  assert.equal(o.hours, 7);
+});

@@ -29,12 +29,25 @@ export function autoCalibrate({ install, measured, weather, binDeg = 5, minClear
   if (obs.length < 6) return { scale: 1, obstacles: [], hours: obs.length, shaded: 0, bins: [], reason: 'pas assez d\'heures de ciel clair' };
   // facteur : percentile haut du rapport sur les heures de pleine journée (soleil haut, hors obstacles probables)
   const scaleOf = list => { const core = list.filter(o => o.el >= 12).map(o => o.r); return Math.max(0.5, Math.min(2, pct(core.length >= 4 ? core : list.map(o => o.r), 0.75))); };
-  let scale = scaleOf(obs), days = [...new Set(obs.map(o => o.day))];
-  // journées en réalité nuageuses (nuages locaux absents de la météo) : même le meilleur rapport reste bas → ignorées,
-  // sinon elles passeraient pour des ombres
-  const bestOf = new Map(days.map(d => [d, Math.max(...obs.filter(o => o.day === d && o.el >= 8).map(o => o.r), 0)]));
-  const kept = obs.filter(o => bestOf.get(o.day) >= cloudyDay * scale);
-  if (kept.length >= 6) { obs.length = 0; obs.push(...kept); scale = scaleOf(obs); }
+  // journées en réalité couvertes ou hors ligne (nuages locaux absents de la météo, onduleur coupé) : leur meilleur rapport
+  // reste bas. La référence est un percentile haut des meilleurs rapports journaliers (insensible à une majorité de mauvais
+  // jours) ; les jours très en dessous sont ignorés, sinon ils passeraient pour des ombres.
+  const bestOf = new Map();
+  for (const o of obs) if (o.el >= 8) bestOf.set(o.day, Math.max(bestOf.get(o.day) ?? 0, o.r));
+  const bests = [...bestOf.values()];
+  let scale;
+  if (bests.length >= 3) {
+    const ref = pct(bests, 0.9);
+    const kept = obs.filter(o => (bestOf.get(o.day) ?? 0) >= cloudyDay * ref);
+    if (kept.length >= 6) { obs.length = 0; obs.push(...kept); }
+  }
+  scale = scaleOf(obs);
+  // une ombre fixe n'éteint qu'une partie de la journée : si la plupart des heures d'un jour sont très en dessous du modèle,
+  // c'est un jour couvert, une panne ou un capteur figé, pas un obstacle
+  const dayOk = new Map();
+  for (const o of obs) { const c = dayOk.get(o.day) ?? { n: 0, bad: 0 }; c.n++; if (o.r / scale < shadedBelow) c.bad++; dayOk.set(o.day, c); }
+  const sane = obs.filter(o => { const c = dayOk.get(o.day); return c.n < 3 || c.bad <= 0.5 * c.n; });
+  if (sane.length >= 6) { obs.length = 0; obs.push(...sane); scale = scaleOf(obs); }
   const nb = Math.ceil(360 / binDeg), L = new Array(nb).fill(null), U = new Array(nb).fill(null);
   const seen = Array.from({ length: nb }, () => new Set());
   let shaded = 0;
@@ -44,6 +57,10 @@ export function autoCalibrate({ install, measured, weather, binDeg = 5, minClear
   }
   // une ombre fixe se répète d'un jour à l'autre : un secteur vu sur un seul jour est écarté (nuage passager)
   for (let b = 0; b < nb; b++) if (seen[b].size < minDays) L[b] = null;
+  // et il masque systématiquement : sous la hauteur retenue, la plupart des heures du secteur doivent être ombrées
+  const tot = new Array(nb).fill(0), sh = new Array(nb).fill(0), fs = Array.from({ length: nb }, () => []);
+  for (const o of obs) { const b = Math.floor(o.az / binDeg) % nb; if (L[b] != null && o.el <= L[b] + 0.5) { tot[b]++; if (o.r / scale < shadedBelow) { sh[b]++; fs[b].push(o.r / scale); } } }
+  for (let b = 0; b < nb; b++) if (L[b] != null && sh[b] < 0.6 * tot[b]) L[b] = null;
   for (const o of obs) {
     const f = o.r / scale, b = Math.floor(o.az / binDeg) % nb;
     if (f >= freeAbove && (L[b] == null || o.el > L[b])) U[b] = Math.min(U[b] ?? 90, o.el);
@@ -54,14 +71,19 @@ export function autoCalibrate({ install, measured, weather, binDeg = 5, minClear
     // borne haute absente ou intervalle large (> 8°) : estimation prudente, juste au-dessus du soleil masqué ; sinon milieu
     const est = U[b] != null && U[b] - L[b] <= 8 ? (L[b] + U[b]) / 2 : L[b] + 1;
     const bs = base((b + 0.5) * binDeg * RAD) / RAD;
-    if (est > bs + 1.5) bins.push({ az: (b + 0.5) * binDeg, el: +est.toFixed(1), lo: +L[b].toFixed(1), hi: U[b] == null ? null : +U[b].toFixed(1) });
+    if (est > bs + 1.5) bins.push({ az: (b + 0.5) * binDeg, el: +est.toFixed(1), lo: +L[b].toFixed(1), hi: U[b] == null ? null : +U[b].toFixed(1), fs: fs[b], days: seen[b].size });
   }
   // fusion des secteurs contigus de hauteur voisine (±3°)
-  const obstacles = [];
+  // `factor` = part de la production qui subsiste en moyenne (médiane) quand le soleil est derrière l'obstacle ; `hours` = heures observées
+  const med = a => { const x = [...a].sort((p, q) => p - q); return x.length ? x[Math.floor(x.length / 2)] : null; };
+  const obstacles = [], acc = [];
   for (const b of bins) {
     const last = obstacles.at(-1);
-    if (last && b.az - binDeg / 2 <= last.az_to + 0.01 && Math.abs(b.el - last.el) <= 3) { last.az_to = b.az + binDeg / 2; last.el = +Math.max(last.el, b.el).toFixed(1); }
-    else obstacles.push({ az_from: b.az - binDeg / 2, az_to: b.az + binDeg / 2, el: b.el, label: 'auto' });
+    if (last && b.az - binDeg / 2 <= last.az_to + 0.01 && Math.abs(b.el - last.el) <= 3) { last.az_to = b.az + binDeg / 2; last.el = +Math.max(last.el, b.el).toFixed(1); acc.at(-1).push(...b.fs); }
+    else { obstacles.push({ az_from: b.az - binDeg / 2, az_to: b.az + binDeg / 2, el: b.el, label: 'auto' }); acc.push([...b.fs]); }
   }
+  obstacles.forEach((o, i) => { o.factor = +med(acc[i]).toFixed(2); o.hours = acc[i].length; });
+  // plus du tiers d'heures ombrées ou facteur au plancher : les mesures ne correspondent pas au modèle, on ne propose rien
+  if (shaded > 0.35 * obs.length || scale <= 0.5) return { scale: 1, obstacles: [], hours: obs.length, shaded, bins: [], reason: 'mesures incohérentes avec le modèle (jours couverts, panne ou capteur figé ?)' };
   return { scale: +scale.toFixed(3), obstacles, hours: obs.length, shaded, bins };
 }
