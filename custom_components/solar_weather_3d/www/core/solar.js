@@ -72,7 +72,7 @@ export function planeOfArray({ ghi, dni, dhi }, sp, tiltDeg, azDeg, { albedo = 0
 export const cellTemp = (tAir, poa) => tAir + 0.03 * poa;
 
 /** Puissance DC d'un pan (W), avant écrêtage. */
-export function arrayPower(poa, kwc, tCell, eff = 0.82, gamma = 0.0035) {
+export function arrayPower(poa, kwc, tCell, eff = 0.90, gamma = 0.0035) {
   return Math.max(0, kwc * 1000 * (poa / 1000) * eff * (1 - gamma * (tCell - 25)));
 }
 

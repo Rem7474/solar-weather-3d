@@ -4,6 +4,7 @@
 //   GET map?lat&lon                  → map.json (plan local)
 //   GET weather?lat&lon&start&end    → [{t, ghi, dni, dhi, cloud_*, temp, precip, snow}] (t = début d'heure, ms UTC)
 //   GET power?start&end              → [{t, p_w, temp_c?}] (mode Mesure uniquement)
+//   GET|PUT calibration?lat&lon      → { obstacles:[{az_from,az_to,el,label?}], scale, calibrated_at? } (PUT : corps JSON)
 //   GET geocode?q                    → [{label, lat, lon}] (web app)
 // Le jeton HA éventuel arrive par postMessage {type:'sw3d-token', token}.
 export function createApi(base = 'api/') {
@@ -33,6 +34,13 @@ export function createApi(base = 'api/') {
     weather: (lat, lon, start, end) => get('weather', { lat, lon, start, end }),
     power: (start, end) => get('power', { start, end }),
     geocode: q => get('geocode', { q }),
+    calibration: (lat, lon) => get('calibration', { lat, lon }),
+    saveCalibration: async (lat, lon, data) => {
+      await waitToken;
+      const r = await fetch(`${base}calibration?lat=${lat}&lon=${lon}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(data) });
+      if (!r.ok) { const e = new Error(`calibration: HTTP ${r.status}`); e.status = r.status; throw e; }
+      return r.json();
+    },
   };
 }
 

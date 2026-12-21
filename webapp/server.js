@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { getWeather, RateLimited } from '../core/weather.js';
+import { cleanCalibration } from '../core/obstacles.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const env = process.env;
@@ -98,6 +99,17 @@ export const server = http.createServer(async (req, res) => {
       if (ep === 'power') {
         const rows = await power(num(q.get('start'), 0), num(q.get('end'), Date.now()));
         return rows ? send(res, 200, rows) : send(res, 404, { error: 'aucune source de mesures' });
+      }
+      if (ep === 'calibration') {
+        const f = path.join(DATA, `calibration_${key(lat, lon)}.json`);
+        if (req.method === 'PUT') {
+          let body = '';
+          for await (const c of req) { body += c; if (body.length > 65536) return send(res, 413, { error: 'trop volumineux' }); }
+          const cal = cleanCalibration(JSON.parse(body));
+          fs.writeFileSync(f, JSON.stringify(cal));
+          return send(res, 200, cal);
+        }
+        return send(res, 200, fs.existsSync(f) ? cleanCalibration(JSON.parse(fs.readFileSync(f, 'utf8'))) : { obstacles: [], scale: 1 });
       }
       if (ep === 'geocode') {
         const r = await fetch('https://data.geopf.fr/geocodage/search?limit=3&q=' + encodeURIComponent(q.get('q') || ''));

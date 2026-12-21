@@ -1,0 +1,40 @@
+"""Nettoyage de la calibration enregistrée (obstacles + facteur d'échelle). Sans dépendance Home Assistant."""
+from __future__ import annotations
+
+import math
+from typing import Any
+
+
+def _num(v: Any) -> float | None:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+def clean_obstacles(items: Any) -> list[dict]:
+    out = []
+    for o in items if isinstance(items, list) else []:
+        if not isinstance(o, dict):
+            continue
+        a, b, el = _num(o.get("az_from")), _num(o.get("az_to")), _num(o.get("el"))
+        if a is None or b is None or el is None:
+            continue
+        el = min(80.0, max(0.0, el))
+        if el <= 0:
+            continue
+        item = {"az_from": a % 360, "az_to": b % 360, "el": el}
+        if o.get("label"):
+            item["label"] = str(o["label"])[:40]
+        out.append(item)
+    return out
+
+
+def clean_calibration(c: Any) -> dict:
+    c = c if isinstance(c, dict) else {}
+    s = _num(c.get("scale"))
+    out = {"obstacles": clean_obstacles(c.get("obstacles")), "scale": 1.0 if s is None else min(3.0, max(0.3, s))}
+    if c.get("calibrated_at"):
+        out["calibrated_at"] = str(c["calibrated_at"])[:40]
+    return out

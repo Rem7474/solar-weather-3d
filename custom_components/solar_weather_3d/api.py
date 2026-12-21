@@ -13,8 +13,10 @@ from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import statistics_during_period
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 
 from . import terrain_gen
+from .calib import clean_calibration
 from .const import API_URL, CONF_ARRAYS, CONF_INVERTER_W, CONF_LAT, CONF_LON, CONF_POWER_ENTITIES, CONF_TEMP_ENTITIES
 from .weather import RateLimited, get_weather
 
@@ -42,6 +44,29 @@ class ConfigView(_Base):
         return self.json({"lat": float(d[CONF_LAT]), "lon": float(d[CONF_LON]), "arrays": d.get(CONF_ARRAYS, []),
                           "inverterW": float(d.get(CONF_INVERTER_W) or 0) or None, "defaultMode": "reel",
                           "capabilities": {"measure": bool(d.get(CONF_POWER_ENTITIES)), "editLocation": False, "geocode": False}})
+
+
+class CalibrationView(_Base):
+    """Obstacles et facteur d'échelle enregistrés (lecture : tout utilisateur ; écriture : administrateur)."""
+    url, name = f"{API_URL}/calibration", "api:solar_weather_3d:calibration"
+
+    def _store(self):
+        return Store(self.hass, 1, "solar_weather_3d.calibration")
+
+    async def get(self, request):
+        return self.json(clean_calibration(await self._store().async_load()))
+
+    async def put(self, request):
+        user = request.get("hass_user")
+        if user is None or not user.is_admin:
+            return self.json({"error": "réservé aux administrateurs"}, 403)
+        try:
+            body = await request.json()
+        except ValueError:
+            return self.json({"error": "JSON invalide"}, 400)
+        cal = clean_calibration(body)
+        await self._store().async_save(cal)
+        return self.json(cal)
 
 
 class TerrainView(_Base):
@@ -120,5 +145,5 @@ class PowerView(_Base):
 
 
 def register_views(hass: HomeAssistant, entry) -> None:
-    for v in (ConfigView, WeatherView, PowerView, TerrainView):
+    for v in (ConfigView, WeatherView, PowerView, CalibrationView, TerrainView):
         hass.http.register_view(v(hass, entry))

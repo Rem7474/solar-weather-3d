@@ -134,6 +134,15 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent)}
       <button type="button" role="radio" data-p="neige">Neige</button>
     </div>
   </div>
+  <div id="calblock" style="display:none">
+    <h2 class="group-title">Obstacles et calibration</h2>
+    <p class="note">Secteurs d’azimut (0° = nord, 90° = est) où l’horizon est relevé. Ils s’ajoutent au relief et aux bâtiments IGN.</p>
+    <div id="obsList" style="display:flex;flex-direction:column;gap:6px;margin:8px 0"></div>
+    <div class="play" style="flex-wrap:wrap"><button type="button" id="obsAdd">Ajouter un obstacle</button><button type="button" id="autocal" disabled>Calibrer automatiquement</button></div>
+    <div class="ctl" style="margin-top:8px"><label for="calScale">Facteur de production <output id="o-calScale"></output></label><input id="calScale" type="range" min="0.5" max="1.8" step="0.01" value="1"></div>
+    <div class="play" style="margin-top:6px"><button type="button" id="calSave">Enregistrer</button></div>
+    <p class="note" id="calState" style="margin-top:6px"></p>
+  </div>
   <div id="yearblock" style="display:none">
     <div class="ctl"><label for="year">Année <output id="o-year"></output></label><input id="year" type="range" min="2020" max="2026" step="1"></div>
   </div>
@@ -177,6 +186,8 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent)}
 <script type="module">
 import {sunPosition,clearSky,planeOfArray,horizonFactor,arrayPower,cellTemp} from './core/solar.js';
 import {buildHorizon as buildCoreHorizon} from './core/horizon.js';
+import {cleanCalibration} from './core/obstacles.js';
+import {autoCalibrate} from './core/autocal.js';
 import {energySummary,simulateSeries} from './core/project.js';
 import {createApi,localToUtc} from './api.js';
 (function(){
@@ -191,7 +202,7 @@ var hot=window.claude&&window.claude.hot;
 
 /* ---------- state ---------- */
 var defaults={preset:'eclaircies',min:690,doy:354,tilt:45,az:143.75,kwc:1.6,speed:30,year:new Date().getFullYear()};
-var MODE='sim',API=null,CFG=null,D={wx:null,wxBy:new Map(),pw:new Map(),hz:null,year:null,loading:false,err:null};
+var CAL={obstacles:[],scale:1},obsGroup=null,MODE='sim',API=null,CFG=null,D={wx:null,wxBy:new Map(),pw:new Map(),hz:null,year:null,loading:false,err:null};
 var S=Object.assign({},defaults);
 var playing=false;
 
@@ -264,7 +275,7 @@ function calc(doy,min,preset,tiltDeg,azDeg,kwc){
     R.poacs=dnics*fb*cosI+dhics*diffF+refF*(dhics+dnics*s*fb);
     R.poa=dni*cosI+dhi*diffF+refF*ghi;
     var tcell=w.temp+0.03*R.poa;
-    R.P=Math.max(0,kwc*R.poa/1000*0.82*(1-0.0035*(tcell-25)));
+    R.P=Math.max(0,kwc*R.poa/1000*0.90*(1-0.0035*(tcell-25)));
   }
   return R;
 }
@@ -287,7 +298,7 @@ function snowDepthAt(utc){
 }
 function pvPower(sp,w,tilt,az,kwc,hzF){
   var poa=planeOfArray(w,sp,tilt,az,{albedo:snowDepthAt.v>1?0.6:0.2,shade:hzF});
-  var dc=arrayPower(poa,kwc,cellTemp(w.temp==null?10:w.temp,poa));
+  var dc=arrayPower(poa,kwc,cellTemp(w.temp==null?10:w.temp,poa))*CAL.scale;
   var cap=CFG&&CFG.inverterW?CFG.inverterW*kwc/Math.max(0.1,CFG.arrays.reduce(function(s,a){return s+a.kwc},0)):Infinity;
   return {poa:poa,P:Math.min(dc,cap)/1000};
 }
@@ -831,7 +842,76 @@ function loadYear(y){
     D.pw=new Map(p.map(function(r){return [r.t,r]}));D.err=null;
     setState(D.wx.length+' heures de météo'+(D.pw.size?', '+D.pw.size+' mesures de production':'')+'.');
   }).catch(function(e){D.err=e;D.wx=null;setState(e.status===429||/429/.test(e.message)?'Quota Open-Meteo atteint, réessaie plus tard.':'Météo indisponible ('+e.message+').')})
-    .then(function(){D.loading=false;series=null;chartDirty=true;drawAnnual()});
+    .then(function(){D.loading=false;series=null;chartDirty=true;drawAnnual();var b=$('autocal');if(b)b.disabled=!(D.wx&&D.pw.size)});
+}
+/* ---------- obstacles et calibration ---------- */
+function calState(t){var el=$('calState');if(el)el.textContent=t||''}
+function rebuildHorizon(){
+  if(!usedReal)return;
+  D.hzBase=buildCoreHorizon({terrain:DEM,map:MAP,refH:4.5});
+  D.hz=CAL.obstacles.length?buildCoreHorizon({terrain:DEM,map:MAP,refH:4.5,obstacles:CAL.obstacles}):D.hzBase;
+}
+function updateMarkers(){
+  if(!scene)return;
+  if(obsGroup){scene.remove(obsGroup);obsGroup.traverse(function(o){if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()})}
+  obsGroup=new THREE.Group();
+  CAL.obstacles.forEach(function(o){
+    var a0=o.az_from,a1=o.az_to;if(a1<=a0)a1+=360;
+    var R=25,n=Math.max(2,Math.ceil((a1-a0)/4)),pos=[],idx=[];
+    for(var i=0;i<=n;i++){
+      var az=(a0+(a1-a0)*i/n)*RAD,x=R*Math.sin(az),z=-R*Math.cos(az);
+      pos.push(x,4.5,z,x,4.5+R*Math.tan(o.el*RAD),z);
+      if(i<n){var b=i*2;idx.push(b,b+1,b+2,b+1,b+3,b+2)}
+    }
+    var g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pos),3));g.setIndex(idx);
+    obsGroup.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:o.label==='auto'?0xe07a1f:0xd23c3c,transparent:true,opacity:0.32,side:THREE.DoubleSide,depthWrite:false})));
+  });
+  scene.add(obsGroup);
+}
+function onCalChange(){
+  rebuildHorizon();updateMarkers();series=null;chartDirty=true;
+  if(MODE==='reel')drawAnnual();
+}
+function renderObsList(){
+  var box=$('obsList');box.textContent='';
+  CAL.obstacles.forEach(function(o,i){
+    var row=document.createElement('div');row.className='play';row.style.flexWrap='wrap';
+    [['az_from','de','°'],['az_to','à','°'],['el','haut.','°']].forEach(function(f){
+      var lab=document.createElement('label');lab.style.cssText='font-size:12.5px;color:var(--muted);display:flex;gap:4px;align-items:center';lab.textContent=f[1];
+      var inp=document.createElement('input');inp.type='number';inp.min=0;inp.max=f[0]==='el'?80:360;inp.step=1;inp.value=Math.round(o[f[0]]);inp.style.cssText='width:58px;font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--ctl);color:var(--ink)';
+      inp.setAttribute('aria-label',f[0]==='el'?'Hauteur de l’obstacle en degrés':f[0]==='az_from'?'Azimut de début':'Azimut de fin');
+      inp.addEventListener('change',function(){var v=parseFloat(inp.value);if(!isFinite(v))return;o[f[0]]=f[0]==='el'?Math.min(80,Math.max(0,v)):((v%360)+360)%360;o.label=o.label==='auto'?'auto':o.label;onCalChange()});
+      lab.appendChild(inp);row.appendChild(lab);
+    });
+    if(o.label==='auto'){var tg=document.createElement('span');tg.className='note';tg.textContent='auto';row.appendChild(tg)}
+    var del=document.createElement('button');del.type='button';del.textContent='Supprimer';del.setAttribute('aria-label','Supprimer l’obstacle '+(i+1));
+    del.addEventListener('click',function(){CAL.obstacles.splice(i,1);renderObsList();onCalChange()});
+    row.appendChild(del);box.appendChild(row);
+  });
+}
+function syncCalUI(){$('calScale').value=CAL.scale;$('o-calScale').textContent='×'+CAL.scale.toFixed(2);renderObsList()}
+function initCalibration(){
+  if(!CFG||!usedReal||initCalibration.done)return;
+  initCalibration.done=true;
+  $('calblock').style.display='';syncCalUI();
+  $('obsAdd').addEventListener('click',function(){CAL.obstacles.push({az_from:130,az_to:150,el:10});renderObsList();onCalChange()});
+  $('calScale').addEventListener('input',function(){CAL.scale=parseFloat(this.value);$('o-calScale').textContent='×'+CAL.scale.toFixed(2);onCalChange()});
+  $('autocal').addEventListener('click',function(){
+    if(!D.wx||!D.pw.size){calState('Il faut la météo réelle et des mesures de production.');return}
+    var inst={lat:DEM.lat0,lon:DEM.lon0,arrays:CFG.arrays,inverterW:CFG.inverterW||0,horizonFn:(D.hzBase||D.hz).fn};
+    var r=autoCalibrate({install:inst,measured:Array.from(D.pw.values()),weather:D.wx});
+    if(r.reason||!r.scale){calState('Pas assez d’heures de ciel clair pour calibrer ('+(r.hours||0)+').');return}
+    CAL.scale=Math.round(r.scale*100)/100;
+    CAL.obstacles=CAL.obstacles.filter(function(o){return o.label!=='auto'}).concat(r.obstacles.map(function(o){return {az_from:o.az_from,az_to:o.az_to,el:o.el,label:'auto'}}));
+    syncCalUI();onCalChange();
+    calState(r.hours+' heures de ciel clair analysées, '+r.shaded+' ombrées : facteur ×'+CAL.scale.toFixed(2)+', '+r.obstacles.length+' obstacle(s). Vérifie puis enregistre.');
+  });
+  $('calSave').addEventListener('click',function(){
+    var data=cleanCalibration({obstacles:CAL.obstacles,scale:CAL.scale,calibrated_at:new Date().toISOString()});
+    calState('Enregistrement…');
+    API.saveCalibration(DEM.lat0,DEM.lon0,data).then(function(c){CAL=c;syncCalUI();calState('Calibration enregistrée.')})
+      .catch(function(e){calState(e.status===403?'Enregistrement réservé aux administrateurs.':'Enregistrement impossible ('+e.message+').')});
+  });
 }
 function setMode(m){
   MODE=m;Array.prototype.forEach.call($('modes').children,function(b){b.setAttribute('aria-checked',String(b.dataset.m===m))});
@@ -842,7 +922,7 @@ function setMode(m){
 }
 function drawAnnual(){
   var cv=$('chart2');if(!cv||!D.wx||!CFG)return;
-  var inst={lat:DEM.lat0,lon:DEM.lon0,arrays:[{kwc:S.kwc,tilt:S.tilt,az:S.az}],inverterW:CFG.inverterW?CFG.inverterW*S.kwc/Math.max(0.1,CFG.arrays.reduce(function(s,a){return s+a.kwc},0)):0,horizonFn:D.hz&&D.hz.fn};
+  var inst={lat:DEM.lat0,lon:DEM.lon0,arrays:[{kwc:S.kwc,tilt:S.tilt,az:S.az}],inverterW:CFG.inverterW?CFG.inverterW*S.kwc/Math.max(0.1,CFG.arrays.reduce(function(s,a){return s+a.kwc},0)):0,scale:CAL.scale,horizonFn:D.hz&&D.hz.fn};
   var sum=energySummary(simulateSeries(inst,D.wx)),keys=Object.keys(sum.monthly).sort();
   $('annual-total').textContent=nf(sum.total_kwh,0)+' kWh'+(D.year===new Date().getFullYear()?' à ce jour':'');
   var rc=cv.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2),W=Math.max(200,Math.round(rc.width)),H=Math.round(rc.height)||120;
@@ -911,16 +991,17 @@ function start(d){
   API.config().catch(function(){return null}).then(function(cfg){
     CFG=cfg;
     if(!cfg)return Promise.all([J('terrain.json'),J('map.json')]);
-    return Promise.all([API.terrain(cfg.lat,cfg.lon).catch(function(){return null}),API.map(cfg.lat,cfg.lon).catch(function(){return null})]);
+    return Promise.all([API.terrain(cfg.lat,cfg.lon).catch(function(){return null}),API.map(cfg.lat,cfg.lon).catch(function(){return null}),API.calibration(cfg.lat,cfg.lon).catch(function(){return null})]);
   }).then(function(res){
+    CAL=cleanCalibration(res[2]||{});
     var t=res[0];MAP=(res[1]&&res[1].roads)?res[1]:null;
     usedReal=!!(t&&t.h&&t.h.length===t.nr*t.na);
     DEM=usedReal?t:makeFallbackDEM();
     if(usedReal){LAT=DEM.lat0*RAD;LON=DEM.lon0}else if(CFG){DEM.lat0=CFG.lat;DEM.lon0=CFG.lon;LAT=CFG.lat*RAD;LON=CFG.lon}
     $('tag').textContent=usedReal?(MAP?'Relief et plan IGN':'Relief réel IGN'):'Relief inventé';
-    D.hz=usedReal?buildCoreHorizon({terrain:t,map:MAP,refH:4.5}):null;
+    D.hz=null;D.hzBase=null;rebuildHorizon();
     series=null;chartDirty=true;initData();
-    buildScene();wireCamera();placeCam();resize();
+    buildScene();updateMarkers();initCalibration();wireCamera();placeCam();resize();
     if(window.ResizeObserver)new ResizeObserver(function(){resize();chartDirty=true}).observe(view);
     else window.addEventListener('resize',resize);
     paintTerrain(0,S.doy);

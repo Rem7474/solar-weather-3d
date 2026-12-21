@@ -13,6 +13,7 @@ export function hourPower(install, wx, { shadeOverride } = {}) {
     const poa = planeOfArray(wx, sp, a.tilt, a.az, { albedo, shade });
     dc += arrayPower(poa, a.kwc, cellTemp(wx.temp ?? 10, poa), install.eff);
   }
+  dc *= install.scale ?? 1; // facteur de calibration (puissance crête réelle, rendement)
   return { p_w: install.inverterW ? Math.min(dc, install.inverterW) : dc, p_dc_w: dc, shade, el: sp.el };
 }
 

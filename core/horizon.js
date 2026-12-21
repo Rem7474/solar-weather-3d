@@ -1,5 +1,6 @@
 // Masque d'horizon : relief (grille polaire terrain.json) + obstacles proches (bâtiments, végétation de map.json).
 import { RAD } from './solar.js';
+import { raiseHorizon } from './obstacles.js';
 
 /** Altitude relative du sol (m) en (e, n) mètres locaux, par recherche dans la grille polaire. */
 export function groundAt(terrain, e, n) {
@@ -38,7 +39,7 @@ function* ringPoints(ring, step = 4) {
  * Retourne { deg: Float32Array(n) en radians, fn(azRad) interpolée }.
  * Options : refH (hauteur du plan de panneaux au-dessus du sol), treeH (hauteur des arbres), maxD (portée des obstacles, m).
  */
-export function buildHorizon({ terrain, map, n = 360, refH = 4.5, treeH = 12, maxD = 250, minD = 3 }) {
+export function buildHorizon({ terrain, map, n = 360, refH = 4.5, treeH = 12, maxD = 250, minD = 3, obstacles = [] }) {
   const out = new Float32Array(n);
   if (terrain) {
     const th = terrainHorizon(terrain, refH), na = terrain.na;
@@ -62,6 +63,7 @@ export function buildHorizon({ terrain, map, n = 360, refH = 4.5, treeH = 12, ma
     const w = Float32Array.from(out);
     for (let k = 0; k < n; k++) out[k] = Math.max(w[(k + n - 1) % n], w[k], w[(k + 1) % n]);
   }
+  raiseHorizon(out, obstacles);
   const fn = az => {
     const a = ((az % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) / (2 * Math.PI) * n, j = Math.floor(a) % n, f = a - Math.floor(a);
     return out[j] * (1 - f) + out[(j + 1) % n] * f;
