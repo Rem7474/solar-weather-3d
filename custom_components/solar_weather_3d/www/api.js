@@ -35,6 +35,7 @@ export function createApi(base = 'api/', opts = {}) {
     map: (lat, lon) => get('map', { lat, lon }),
     weather: (lat, lon, start, end) => get('weather', { lat, lon, start, end }),
     power: (start, end) => get('power', { start, end }),
+    importStatus: () => get('import_status'),
     powerFine: (start, end, step = 300) => get('power_fine', { start, end, step }),
     geocode: q => get('geocode', { q }),
     calibration: (lat, lon) => get('calibration', { lat, lon }),

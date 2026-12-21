@@ -852,6 +852,7 @@ function loadYear(y){
   }).then(function(p){
     D.pw=new Map(p.map(function(r){return [r.t,r]}));D.err=null;
     var nc=p.filter(function(r){return r.src==='csv'}).length;setState(D.wx.length+' heures de météo'+(D.pw.size?', '+D.pw.size+' mesures de production'+(nc?' (dont '+nc+' de l’export importé)':''):'')+'.');
+    if(CFG&&CFG.capabilities&&CFG.capabilities.measure)API.importStatus().then(function(st){var fs=st.files||[];setState($('dstate').textContent+' Import : '+(fs.length?fs.map(function(f){return f.name+' ('+(f.format?(f.format==='5min'?'5 min':f.format)+', '+f.rows+' lignes':'format non reconnu')+')'}).join(', '):(st.exists===false?'dossier import/ absent':'aucun fichier'))+'.')}).catch(function(){});
   }).catch(function(e){D.err=e;D.wx=null;setState(e.status===429||/429/.test(e.message)?'Quota Open-Meteo atteint, réessaie plus tard.':'Météo indisponible ('+e.message+').')})
     .then(function(){D.loading=false;series=null;chartDirty=true;drawAnnual();var b=$('autocal');if(b)b.disabled=!(D.wx&&D.pw.size)});
 }

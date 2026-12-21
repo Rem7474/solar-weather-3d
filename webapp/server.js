@@ -157,6 +157,11 @@ export const server = http.createServer(async (req, res) => {
         const rows = await getWeather({ lat, lon, startMs: num(q.get('start'), Date.now() - 864e5), endMs: num(q.get('end'), Date.now()), cache: wxCache });
         return send(res, 200, rows);
       }
+      if (ep === 'import_status') {
+        if (!env.POWER_CSV) return send(res, 200, { dir: null, files: [] });
+        const c = csvLoad(env.POWER_CSV);
+        return send(res, 200, { dir: env.POWER_CSV, exists: true, files: [{ name: env.POWER_CSV.split('/').pop(), format: c.points.length ? '5min' : 'horaire', rows: c.points.length || c.rows.length }] });
+      }
       if (ep === 'power_fine') {
         const r = await powerFine(num(q.get('start'), Date.now() - 10 * 864e5), num(q.get('end'), Date.now()), clampStep(num(q.get('step'), 300)) * 1000);
         return r ? send(res, 200, r) : send(res, 404, { error: 'historique fin indisponible' });

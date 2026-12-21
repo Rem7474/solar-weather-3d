@@ -181,3 +181,21 @@ def align_to_reference(rows: list[dict], ref: list[dict], max_shift: int = 3) ->
             shifts[m] = shift
         out += [{**x, "t": x["t"] - shift * 3_600_000} if shift else x for x in lst]
     return sorted(out, key=lambda r: r["t"]), shifts
+
+
+def describe_dir(folder: str) -> dict:
+    """Diagnostic : fichiers présents dans le dossier d'import et format reconnu."""
+    out = {"dir": folder, "exists": os.path.isdir(folder), "files": []}
+    for path in sorted(glob.glob(os.path.join(folder, "*"))):
+        item = {"name": os.path.basename(path), "format": None, "rows": 0}
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                text = f.read()
+            if is_power_csv(text):
+                item["format"], item["rows"] = "5min", len(parse_power_csv(text))
+            elif is_energy_csv(text):
+                item["format"], item["rows"] = "horaire", len(parse_energy_csv(text))
+        except (OSError, UnicodeDecodeError):
+            item["format"] = "illisible"
+        out["files"].append(item)
+    return out

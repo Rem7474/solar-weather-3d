@@ -20,7 +20,7 @@ from homeassistant.helpers.storage import Store
 from . import terrain_gen
 from .calib import clean_calibration
 from .power_bins import bin_power
-from .power_csv import align_to_reference, fine_from_points, load_dir_full, shift_points
+from .power_csv import align_to_reference, describe_dir, fine_from_points, load_dir_full, shift_points
 from .const import API_URL, DOMAIN, CONF_ARRAYS, CONF_INVERTER_W, CONF_LAT, CONF_LON, CONF_POWER_ENTITIES, CONF_TEMP_ENTITIES
 from .weather import RateLimited, get_weather
 
@@ -165,6 +165,14 @@ class PowerView(_Base):
         return self.json(sorted((o for o in by.values() if t0 <= o["t"] <= t1 and "p_w" in o), key=lambda o: o["t"]))
 
 
+class ImportStatusView(_Base):
+    """Fichiers présents dans <config>/solar_weather_3d/import/ et format reconnu (diagnostic)."""
+    url, name = f"{API_URL}/import_status", "api:solar_weather_3d:import_status"
+
+    async def get(self, request):
+        return self.json(await self.hass.async_add_executor_job(describe_dir, os.path.join(self.dir, "import")))
+
+
 class PowerFineView(_Base):
     """Historique brut du capteur de puissance (rétention du recorder), ramené à des pas réguliers avec contrôle de l'intervalle."""
     url, name = f"{API_URL}/power_fine", "api:solar_weather_3d:power_fine"
@@ -213,5 +221,5 @@ class PowerFineView(_Base):
 
 
 def register_views(hass: HomeAssistant, entry) -> None:
-    for v in (ConfigView, WeatherView, PowerView, PowerFineView, CalibrationView, TerrainView):
+    for v in (ConfigView, WeatherView, PowerView, PowerFineView, ImportStatusView, CalibrationView, TerrainView):
         hass.http.register_view(v(hass, entry))
