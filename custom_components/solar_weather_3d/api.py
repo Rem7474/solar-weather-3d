@@ -88,7 +88,8 @@ class TerrainView(_Base):
                 err = str(TerrainView._job.exception()); TerrainView._job = None
                 return self.json({"error": err}, 502)
             return self.json({"status": "generating"}, 202)
-        return web.Response(body=await self.hass.async_add_executor_job(lambda: open(path, "rb").read()), content_type="application/json")
+        return web.Response(body=await self.hass.async_add_executor_job(lambda: open(path, "rb").read()), content_type="application/json",
+                            headers={"Cache-Control": "private, max-age=86400"})
 
     def _stale(self, lat, lon):
         try:

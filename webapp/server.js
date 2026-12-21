@@ -17,7 +17,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 fs.mkdirSync(DATA, { recursive: true });
 
 const key = (lat, lon) => `${lat.toFixed(4)}_${lon.toFixed(4)}`;
-const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' }); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
+const send = (res, code, body, type = 'application/json', cache = 'no-store') => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': cache }); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
 
 // --- relief / plan : génération par terrain/generate.py, une tâche par lieu ---
 const jobs = new Map();
@@ -90,7 +90,7 @@ export const server = http.createServer(async (req, res) => {
       if (ep === 'terrain' || ep === 'map') {
         const t = ensureTerrain(lat, lon);
         if (!t.ready) return send(res, 202, { status: 'generating' });
-        return send(res, 200, fs.readFileSync(path.join(t.dir, ep + '.json')));
+        return send(res, 200, fs.readFileSync(path.join(t.dir, ep + '.json')), 'application/json', 'private, max-age=86400');
       }
       if (ep === 'weather') {
         const rows = await getWeather({ lat, lon, startMs: num(q.get('start'), Date.now() - 864e5), endMs: num(q.get('end'), Date.now()), cache: wxCache });
