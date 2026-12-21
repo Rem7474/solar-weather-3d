@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { getWeather, RateLimited } from '../core/weather.js';
 import { cleanCalibration } from '../core/obstacles.js';
+import { binPower } from '../core/powerbins.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const env = process.env;
@@ -67,6 +68,31 @@ function haStats(start, end) {
     return [...by.values()].sort((a, b) => a.t - b.t);
   });
 }
+// historique brut (un point par mise à jour du capteur) → pas réguliers ; limité par la rétention du recorder (purge_keep_days)
+function haFine(start, end, step) {
+  const url = env.HA_URL.replace(/^http/, 'ws').replace(/\/$/, '') + '/api/websocket';
+  const pw = (env.HA_POWER_ENTITIES || '').split(',').filter(Boolean);
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url);
+    const to = setTimeout(() => { ws.close(); reject(new Error('HA: délai dépassé')); }, 120000);
+    ws.onmessage = ev => {
+      const m = JSON.parse(ev.data);
+      if (m.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: env.HA_TOKEN }));
+      else if (m.type === 'auth_ok') ws.send(JSON.stringify({ id: 1, type: 'history/history_during_period', start_time: new Date(start).toISOString(), end_time: new Date(end).toISOString(), entity_ids: pw, include_start_time_state: true, significant_changes_only: false, minimal_response: true, no_attributes: true }));
+      else if (m.type === 'auth_invalid') { clearTimeout(to); reject(new Error('HA: jeton refusé')); }
+      else if (m.type === 'result') { clearTimeout(to); ws.close(); m.success ? resolve(m.result) : reject(new Error(m.error?.message)); }
+    };
+    ws.onerror = () => { clearTimeout(to); reject(new Error('HA: connexion impossible')); };
+  }).then(res => {
+    const series = {};
+    for (const e of pw) series[e] = (res[e] || []).map(x => { const t = (x.lu ?? x.last_updated ?? x.lc ?? x.last_changed); const v = parseFloat(x.s ?? x.state); return [typeof t === 'string' ? Date.parse(t) : t * 1000, Number.isFinite(v) ? v : null]; }).sort((a, b) => a[0] - b[0]);
+    return binPower(series, { start: Math.ceil(start / step) * step, end, step });
+  });
+}
+async function powerFine(start, end, step) {
+  if (!(env.HA_URL && env.HA_TOKEN)) return null;
+  return haFine(start, Math.min(end, Date.now()), step);
+}
 async function power(start, end) {
   let rows;
   if (env.HA_URL && env.HA_TOKEN) rows = await haStats(start, end);
@@ -75,6 +101,7 @@ async function power(start, end) {
   return rows.filter(r => r.t >= start && r.t <= end + 864e5);
 }
 
+const clampStep = v => Math.min(900, Math.max(60, Math.round(v / 60) * 60));
 const num = (v, d) => (v == null || v === '' || isNaN(+v) ? d : +v);
 
 export const server = http.createServer(async (req, res) => {
@@ -95,6 +122,10 @@ export const server = http.createServer(async (req, res) => {
       if (ep === 'weather') {
         const rows = await getWeather({ lat, lon, startMs: num(q.get('start'), Date.now() - 864e5), endMs: num(q.get('end'), Date.now()), cache: wxCache });
         return send(res, 200, rows);
+      }
+      if (ep === 'power_fine') {
+        const r = await powerFine(num(q.get('start'), Date.now() - 10 * 864e5), num(q.get('end'), Date.now()), clampStep(num(q.get('step'), 300)) * 1000);
+        return r ? send(res, 200, r) : send(res, 404, { error: 'historique fin indisponible' });
       }
       if (ep === 'power') {
         const rows = await power(num(q.get('start'), 0), num(q.get('end'), Date.now()));

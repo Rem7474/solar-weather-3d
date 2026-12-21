@@ -10,6 +10,7 @@ from aiohttp import web
 
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.history import get_significant_states
 from homeassistant.components.recorder.statistics import statistics_during_period
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -17,6 +18,7 @@ from homeassistant.helpers.storage import Store
 
 from . import terrain_gen
 from .calib import clean_calibration
+from .power_bins import bin_power
 from .const import API_URL, DOMAIN, CONF_ARRAYS, CONF_INVERTER_W, CONF_LAT, CONF_LON, CONF_POWER_ENTITIES, CONF_TEMP_ENTITIES
 from .weather import RateLimited, get_weather
 
@@ -147,6 +149,46 @@ class PowerView(_Base):
         return self.json(sorted(by.values(), key=lambda o: o["t"]))
 
 
+class PowerFineView(_Base):
+    """Historique brut du capteur de puissance (rétention du recorder), ramené à des pas réguliers avec contrôle de l'intervalle."""
+    url, name = f"{API_URL}/power_fine", "api:solar_weather_3d:power_fine"
+
+    async def get(self, request):
+        pw = list(self.d.get(CONF_POWER_ENTITIES) or [])
+        if not pw:
+            return self.json({"error": "aucune entité de puissance"}, 404)
+        q = request.query
+        now = datetime.now(timezone.utc)
+        step = min(900, max(60, round(float(q.get("step", 300)) / 60) * 60)) * 1000
+        end = min(float(q.get("end", now.timestamp() * 1000)), now.timestamp() * 1000)
+        start = float(q.get("start", end - 10 * 86400e3))
+        start_dt, end_dt = datetime.fromtimestamp(start / 1000, timezone.utc), datetime.fromtimestamp(end / 1000, timezone.utc)
+
+        def load():
+            data = get_significant_states(self.hass, start_dt, end_dt, pw, None, True, False, True, True)
+            series = {}
+            for e in pw:
+                pts = []
+                for x in data.get(e, []):
+                    st, ts = (x.state, x.last_updated) if hasattr(x, "state") else (x.get("state"), x.get("last_updated") or x.get("last_changed"))
+                    if isinstance(ts, str):
+                        ts = datetime.fromisoformat(ts)
+                    elif isinstance(ts, (int, float)):
+                        ts = datetime.fromtimestamp(ts, timezone.utc)
+                    try:
+                        v = float(st)
+                        v = v if v == v and abs(v) != float("inf") else None
+                    except (TypeError, ValueError):
+                        v = None
+                    pts.append([int(ts.timestamp() * 1000), v])
+                series[e] = sorted(pts, key=lambda p: p[0])
+            return series
+
+        series = await get_instance(self.hass).async_add_executor_job(load)
+        s0 = -(-int(start) // step) * step
+        return self.json(bin_power(series, s0, int(end), step))
+
+
 def register_views(hass: HomeAssistant, entry) -> None:
-    for v in (ConfigView, WeatherView, PowerView, CalibrationView, TerrainView):
+    for v in (ConfigView, WeatherView, PowerView, PowerFineView, CalibrationView, TerrainView):
         hass.http.register_view(v(hass, entry))

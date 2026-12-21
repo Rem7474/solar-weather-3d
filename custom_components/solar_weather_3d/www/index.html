@@ -910,12 +910,24 @@ function initCalibration(){
   $('autocal').addEventListener('click',function(){
     if(!D.wx||!D.pw.size){calState('Il faut la météo réelle et des mesures de production.');return}
     var inst={lat:DEM.lat0,lon:DEM.lon0,arrays:CFG.arrays,inverterW:CFG.inverterW||0,horizonFn:(D.hzBase||D.hz).fn};
-    var r=autoCalibrate({install:inst,measured:Array.from(D.pw.values()),weather:D.wx});
-    if(r.reason||!r.scale){calState((r.reason?r.reason.charAt(0).toUpperCase()+r.reason.slice(1):'Calibration impossible')+' ('+(r.hours||0)+' h analysées).');return}
-    CAL.scale=Math.round(r.scale*100)/100;
-    CAL.obstacles=CAL.obstacles.filter(function(o){return o.label!=='auto'}).concat(r.obstacles.map(function(o){return {az_from:o.az_from,az_to:o.az_to,el:o.el,label:'auto',factor:o.factor,hours:o.hours}}));
-    syncCalUI();onCalChange();
-    calState(r.hours+' heures de ciel clair analysées, '+r.shaded+' ombrées : facteur ×'+CAL.scale.toFixed(2)+', '+r.obstacles.length+' obstacle(s). Vérifie puis enregistre.');
+    var btn=$('autocal');btn.disabled=true;calState('Lecture de l’historique fin du capteur…');
+    // mesures fines (historique brut, intervalle vérifié) sur les derniers jours conservés par HA ; le reste en moyennes horaires
+    API.powerFine(Date.now()-60*864e5,Date.now(),300).catch(function(){return null}).then(function(F){
+      var measured=Array.from(D.pw.values()),note='';
+      if(F&&F.rows&&F.rows.length){
+        var a=Math.ceil(F.rows[0].t/HR)*HR,b=Math.floor((F.rows[F.rows.length-1].t+F.rows[0].dt)/HR)*HR;
+        measured=measured.filter(function(m){return m.t<a||m.t>=b}).concat(F.rows.filter(function(r){return r.t>=a&&r.t<b}));
+        var iv=Object.keys(F.intervals).map(function(k){return F.intervals[k]}).filter(Boolean).sort(function(x,y){return x-y});
+        note=' Historique fin : '+F.rows.length+' points à 5 min'+(iv.length?', intervalle médian du capteur '+iv[Math.floor(iv.length/2)]+' s':'')+(F.dropped?', '+F.dropped+' intervalles trop espacés ignorés':'')+'.';
+      }else note=' (historique fin indisponible : moyennes horaires seulement)';
+      var r=autoCalibrate({install:inst,measured:measured,weather:D.wx});
+      btn.disabled=false;
+      if(r.reason||!r.scale){calState((r.reason?r.reason.charAt(0).toUpperCase()+r.reason.slice(1):'Calibration impossible')+' ('+(r.hours||0)+' h analysées).'+note);return}
+      CAL.scale=Math.round(r.scale*100)/100;
+      CAL.obstacles=CAL.obstacles.filter(function(o){return o.label!=='auto'}).concat(r.obstacles.map(function(o){return {az_from:o.az_from,az_to:o.az_to,el:o.el,label:'auto',factor:o.factor,hours:o.hours}}));
+      syncCalUI();onCalChange();
+      calState(r.hours+' heures de ciel clair analysées, '+r.shaded+' ombrées : facteur ×'+CAL.scale.toFixed(2)+', '+r.obstacles.length+' obstacle(s).'+note+' Vérifie puis enregistre.');
+    });
   });
   $('calSave').addEventListener('click',function(){
     var data=cleanCalibration({obstacles:CAL.obstacles,scale:CAL.scale,calibrated_at:new Date().toISOString()});

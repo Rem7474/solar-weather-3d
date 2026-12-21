@@ -5,6 +5,7 @@
 //   GET weather?lat&lon&start&end    → [{t, ghi, dni, dhi, cloud_*, temp, precip, snow}] (t = début d'heure, ms UTC)
 //   GET power?start&end              → [{t, p_w, temp_c?}] (mode Mesure uniquement)
 //   GET|PUT calibration?lat&lon      → { obstacles:[{az_from,az_to,el,label?}], scale, calibrated_at? } (PUT : corps JSON)
+//   GET power_fine?start&end&step    → { rows:[{t, dt, p_w, cover}], intervals:{entité: s}, dropped } (historique brut, pas de `step` s)
 //   GET geocode?q                    → [{label, lat, lon}] (web app)
 // Le jeton HA éventuel arrive par postMessage {type:'sw3d-token', token}.
 export function createApi(base = 'api/', opts = {}) {
@@ -34,6 +35,7 @@ export function createApi(base = 'api/', opts = {}) {
     map: (lat, lon) => get('map', { lat, lon }),
     weather: (lat, lon, start, end) => get('weather', { lat, lon, start, end }),
     power: (start, end) => get('power', { start, end }),
+    powerFine: (start, end, step = 300) => get('power_fine', { start, end, step }),
     geocode: q => get('geocode', { q }),
     calibration: (lat, lon) => get('calibration', { lat, lon }),
     saveCalibration: async (lat, lon, data) => {
