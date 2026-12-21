@@ -61,3 +61,39 @@ def load_dir(folder: str) -> list[dict]:
             for r in parse_energy_csv(text):
                 by[r["t"]] = r
     return [by[t] for t in sorted(by)]
+
+
+def align_to_reference(rows: list[dict], ref: list[dict], max_shift: int = 3) -> tuple[list[dict], dict]:
+    """Même algorithme que core/powercsv.js : décalage horaire mensuel qui colle le mieux aux statistiques de HA."""
+    rp = {x["t"]: x["p_w"] for x in ref}
+    months: dict[str, list[dict]] = {}
+    for x in rows:
+        months.setdefault(datetime.fromtimestamp(x["t"] / 1000, timezone.utc).strftime("%Y-%m"), []).append(x)
+    shifts, out = {}, []
+    for m, lst in months.items():
+        mp = {x["t"]: x["p_w"] for x in lst}
+
+        def err(k):
+            e = n = 0
+            for t, p in rp.items():
+                if datetime.fromtimestamp(t / 1000, timezone.utc).strftime("%Y-%m") != m:
+                    continue
+                c = mp.get(t + k * 3_600_000)
+                if c is None or (c < 5 and p < 5):
+                    continue
+                e += abs(c - p)
+                n += 1
+            return (e / n if n else float("inf")), n
+
+        base_e, _ = err(0)
+        best, be, bn = 0, base_e, 0
+        for k in range(-max_shift, max_shift + 1):
+            if k:
+                e, n = err(k)
+                if e < be:
+                    best, be, bn = k, e, n
+        shift = best if best and bn >= 12 and be <= 0.5 * base_e else 0
+        if shift:
+            shifts[m] = shift
+        out += [{**x, "t": x["t"] - shift * 3_600_000} if shift else x for x in lst]
+    return sorted(out, key=lambda r: r["t"]), shifts

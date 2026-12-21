@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import json
 import os
 from datetime import datetime, timezone
@@ -19,9 +20,11 @@ from homeassistant.helpers.storage import Store
 from . import terrain_gen
 from .calib import clean_calibration
 from .power_bins import bin_power
-from .power_csv import load_dir
+from .power_csv import align_to_reference, load_dir
 from .const import API_URL, DOMAIN, CONF_ARRAYS, CONF_INVERTER_W, CONF_LAT, CONF_LON, CONF_POWER_ENTITIES, CONF_TEMP_ENTITIES
 from .weather import RateLimited, get_weather
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class _Base(HomeAssistantView):
@@ -148,7 +151,13 @@ class PowerView(_Base):
                 if t in by and r.get("mean") is not None:
                     by[t]["temp_c"] = max(by[t].get("temp_c", -99), r["mean"])
         # exports APsystems déposés dans <config>/solar_weather_3d/import/*.csv : plus complets que les statistiques, prioritaires
-        for r in await self.hass.async_add_executor_job(load_dir, os.path.join(self.dir, "import")):
+        imported = await self.hass.async_add_executor_job(load_dir, os.path.join(self.dir, "import"))
+        ref = [{"t": o["t"], "p_w": o["p_w"]} for o in by.values() if "p_w" in o]
+        if imported and ref:  # l'heure du fichier (locale, sans fuseau) est recalée mois par mois sur les statistiques de HA
+            imported, shifts = align_to_reference(imported, ref)
+            if shifts:
+                _LOGGER.info("Export APsystems : heure recalée %s", shifts)
+        for r in imported:
             by.setdefault(r["t"], {"t": r["t"]})["p_w"] = r["p_w"]
         t0, t1 = int(float(q["start"])), int(float(q["end"])) + 86400_000
         return self.json(sorted((o for o in by.values() if t0 <= o["t"] <= t1 and "p_w" in o), key=lambda o: o["t"]))

@@ -38,3 +38,24 @@ export function parseEnergyCsv(text) {
   }
   return [...by.values()].sort((a, b) => a.t - b.t);
 }
+
+/**
+ * Recale l'heure d'un export sur une référence UTC fiable (statistiques HA) : pour chaque mois, décalage entier d'heures
+ * (−3…+3) qui minimise l'écart moyen. Appliqué seulement s'il est net (≥ 12 h de recouvrement non nulles, écart divisé par 2
+ * au moins) ; sinon 0. Retourne { rows, shifts: {'AAAA-MM': heures} } (seuls les mois décalés).
+ */
+export function alignToReference(rows, ref, { maxShift = 3 } = {}) {
+  const r = new Map(ref.map(x => [x.t, x.p_w])), months = new Map();
+  for (const x of rows) { const m = new Date(x.t).toISOString().slice(0, 7); (months.get(m) ?? months.set(m, []).get(m)).push(x); }
+  const shifts = {}, out = [];
+  for (const [m, list] of months) {
+    const mp = new Map(list.map(x => [x.t, x.p_w]));
+    const err = k => { let e = 0, n = 0; for (const [t, p] of r) { if (new Date(t).toISOString().slice(0, 7) !== m) continue; const c = mp.get(t + k * 3600e3); if (c == null || (c < 5 && p < 5)) continue; e += Math.abs(c - p); n++; } return { e: n ? e / n : Infinity, n }; };
+    const base = err(0); let best = 0, be = base.e, bn = base.n;
+    for (let k = -maxShift; k <= maxShift; k++) { if (!k) continue; const x = err(k); if (x.e < be) { best = k; be = x.e; bn = x.n; } }
+    const shift = best && bn >= 12 && be <= 0.5 * base.e ? best : 0;
+    if (shift) shifts[m] = shift;
+    for (const x of list) out.push(shift ? { ...x, t: x.t - shift * 3600e3 } : x); // valeur lue à t+k ⇒ décalage inverse
+  }
+  return { rows: out.sort((a, b) => a.t - b.t), shifts };
+}

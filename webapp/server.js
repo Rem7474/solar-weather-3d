@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { getWeather, RateLimited } from '../core/weather.js';
 import { cleanCalibration } from '../core/obstacles.js';
 import { binPower } from '../core/powerbins.js';
-import { isEnergyCsv, parseEnergyCsv } from '../core/powercsv.js';
+import { alignToReference, isEnergyCsv, parseEnergyCsv } from '../core/powercsv.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const env = process.env;
@@ -107,8 +107,16 @@ async function powerFine(start, end, step) {
 }
 async function power(start, end) {
   let rows;
-  if (env.HA_URL && env.HA_TOKEN) rows = await haStats(start, end);
-  else if (env.POWER_CSV) rows = csvPower(env.POWER_CSV);
+  if (env.HA_URL && env.HA_TOKEN) {
+    rows = await haStats(start, end);
+    if (env.POWER_CSV) { // export APsystems prioritaire, heure recalée sur les statistiques HA (UTC)
+      const al = alignToReference(csvPower(env.POWER_CSV), rows);
+      if (Object.keys(al.shifts).length) console.log('Export APsystems : heure recalée', al.shifts);
+      const by = new Map(rows.map(r => [r.t, r]));
+      for (const r of al.rows) by.set(r.t, { ...by.get(r.t), ...r });
+      rows = [...by.values()].sort((a, b) => a.t - b.t);
+    }
+  } else if (env.POWER_CSV) rows = csvPower(env.POWER_CSV);
   else return null;
   return rows.filter(r => r.t >= start && r.t <= end + 864e5);
 }
