@@ -12,7 +12,7 @@ const pct = (a, q) => { const s = [...a].sort((x, y) => x - y); return s[Math.mi
  * measured : [{t, p_w}] (début d'heure UTC, puissance totale) ; weather : contrat météo.
  * Retourne { scale, obstacles, hours, shaded, bins } ; obstacles = secteurs dont l'horizon estimé dépasse la base de > 1,5°.
  */
-export function autoCalibrate({ install, measured, weather, binDeg = 5, minClear = 0.8, minEl = 4, shadedBelow = 0.6, freeAbove = 0.85 }) {
+export function autoCalibrate({ install, measured, weather, binDeg = 5, minClear = 0.8, minEl = 4, shadedBelow = 0.6, freeAbove = 0.85, minDays = 2, cloudyDay = 0.8 }) {
   const by = new Map(weather.map(w => [w.t, w])), noHz = { ...install, horizonFn: null, scale: 1 };
   const base = install.horizonFn || (() => 0), cap = install.inverterW || Infinity;
   const obs = [];
@@ -24,18 +24,26 @@ export function autoCalibrate({ install, measured, weather, binDeg = 5, minClear
     if (w.ghi / cs.ghi < minClear || (w.dni != null && w.dni / Math.max(cs.dni, 1) < 0.7)) continue; // il faut un faisceau direct net
     const model = hourPower(noHz, w).p_dc_w;
     if (model < 15 || m.p_w >= 0.95 * cap) continue; // écrêtage : rapport inexploitable
-    obs.push({ r: m.p_w / model, el: sp.el / RAD, az: sp.az / RAD });
+    obs.push({ r: m.p_w / model, el: sp.el / RAD, az: sp.az / RAD, day: Math.floor((m.t + 1800e3) / 864e5) });
   }
   if (obs.length < 6) return { scale: 1, obstacles: [], hours: obs.length, shaded: 0, bins: [], reason: 'pas assez d\'heures de ciel clair' };
   // facteur : percentile haut du rapport sur les heures de pleine journée (soleil haut, hors obstacles probables)
-  const core = obs.filter(o => o.el >= 12).map(o => o.r);
-  const scale = Math.max(0.5, Math.min(2, pct(core.length >= 4 ? core : obs.map(o => o.r), 0.75)));
+  const scaleOf = list => { const core = list.filter(o => o.el >= 12).map(o => o.r); return Math.max(0.5, Math.min(2, pct(core.length >= 4 ? core : list.map(o => o.r), 0.75))); };
+  let scale = scaleOf(obs), days = [...new Set(obs.map(o => o.day))];
+  // journées en réalité nuageuses (nuages locaux absents de la météo) : même le meilleur rapport reste bas → ignorées,
+  // sinon elles passeraient pour des ombres
+  const bestOf = new Map(days.map(d => [d, Math.max(...obs.filter(o => o.day === d && o.el >= 8).map(o => o.r), 0)]));
+  const kept = obs.filter(o => bestOf.get(o.day) >= cloudyDay * scale);
+  if (kept.length >= 6) { obs.length = 0; obs.push(...kept); scale = scaleOf(obs); }
   const nb = Math.ceil(360 / binDeg), L = new Array(nb).fill(null), U = new Array(nb).fill(null);
+  const seen = Array.from({ length: nb }, () => new Set());
   let shaded = 0;
   for (const o of obs) {
     const f = o.r / scale, b = Math.floor(o.az / binDeg) % nb;
-    if (f < shadedBelow) { L[b] = Math.max(L[b] ?? 0, o.el); shaded++; }
+    if (f < shadedBelow) { L[b] = Math.max(L[b] ?? 0, o.el); seen[b].add(o.day); shaded++; }
   }
+  // une ombre fixe se répète d'un jour à l'autre : un secteur vu sur un seul jour est écarté (nuage passager)
+  for (let b = 0; b < nb; b++) if (seen[b].size < minDays) L[b] = null;
   for (const o of obs) {
     const f = o.r / scale, b = Math.floor(o.az / binDeg) % nb;
     if (f >= freeAbove && (L[b] == null || o.el > L[b])) U[b] = Math.min(U[b] ?? 90, o.el);

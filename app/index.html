@@ -13,6 +13,17 @@
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:14px/1.4 'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif;font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#boot{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:linear-gradient(#86bde8,#bcd9ee);color:#12304a;transition:opacity .4s}
+#boot.done{opacity:0;pointer-events:none}
+#boot .spin{width:38px;height:38px;border-radius:50%;border:4px solid rgba(18,48,74,.18);border-top-color:#12304a;animation:bs 1s linear infinite}
+@keyframes bs{to{transform:rotate(360deg)}}
+#boot h2{margin:0;font-size:18px;font-weight:600}
+#boot ol{list-style:none;margin:0;padding:0;text-align:left;font-size:14px;display:flex;flex-direction:column;gap:6px}
+#boot li{opacity:.55}#boot li::before{content:'○ '}
+#boot li.on{opacity:1;font-weight:600}#boot li.on::before{content:'◔ '}
+#boot li.ok{opacity:.9}#boot li.ok::before{content:'● ';color:#2a7d3f}
+#boot p{margin:0;max-width:340px;font-size:12.5px;opacity:.8}
+#boot.err h2{color:#9a2a1a}
 </style>
 </head>
 <body>
@@ -67,7 +78,10 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 'DM Sans',system-ui,-ap
     <div class="prod"><span id="h-kwc">Production</span><b id="h-prod">-</b></div>
   </div>
   <div class="compass" aria-hidden="true"><i id="needle"></i><span>N</span></div>
-  <div class="tag" id="tag">Chargement du relief (la première fois : environ 2 min)</div>
+  <div id="boot" role="status" aria-live="polite"><div class="spin"></div><h2 id="boot-t">Préparation de la scène 3D…</h2>
+    <ol id="boot-s"><li data-k="config" class="on">Connexion</li><li data-k="terrain">Relief autour de la maison</li><li data-k="map">Plan (routes, bâtiments)</li><li data-k="scene">Construction de la scène</li></ol>
+    <p id="boot-n"></p><p id="boot-m">Temps écoulé : 0 s</p></div>
+  <div class="tag" id="tag"></div>
   <div id="fail">Le rendu 3D n'a pas pu démarrer sur cet appareil (WebGL indisponible).</div>
 </section>
 <style>
@@ -983,13 +997,21 @@ function start(d){
   if(hot&&hot.snapshot)save();
   window.addEventListener('resize',function(){chartDirty=true});
   if(!renderer)return;
-  API=createApi();
+var BOOT=(function(){var t0=Date.now(),el=$('boot'),m=$('boot-m');
+  var iv=setInterval(function(){var s=Math.round((Date.now()-t0)/1000);m.textContent='Temps écoulé : '+(s>=60?Math.floor(s/60)+' min '+(s%60)+' s':s+' s')},1000);
+  function step(k,st){var li=el.querySelector('[data-k="'+k+'"]');if(li)li.className=st}
+  return{step:step,
+    wait:function(path){step(path,'on');$('boot-t').textContent='Première utilisation : génération du relief';$('boot-n').textContent='Les données IGN sont téléchargées une seule fois (environ 2 min), puis mises en cache.'},
+    done:function(){clearInterval(iv);el.classList.add('done');setTimeout(function(){el.style.display='none'},500)},
+    fail:function(msg){clearInterval(iv);el.classList.add('err');$('boot-t').textContent=msg;el.querySelector('.spin').style.display='none'}}})();
+  API=createApi(undefined,{onWait:function(p){BOOT.wait(p)}});
   var J=function(u){return fetch(u).then(function(r){if(!r.ok)throw 0;return r.json()}).catch(function(){return null})};
   API.config().catch(function(){return null}).then(function(cfg){
-    CFG=cfg;
+    CFG=cfg;BOOT.step('config','ok');BOOT.step('terrain','on');
     if(!cfg)return Promise.all([J('terrain.json'),J('map.json')]);
-    return Promise.all([API.terrain(cfg.lat,cfg.lon).catch(function(){return null}),API.map(cfg.lat,cfg.lon).catch(function(){return null}),API.calibration(cfg.lat,cfg.lon).catch(function(){return null})]);
+    return Promise.all([API.terrain(cfg.lat,cfg.lon).then(function(x){BOOT.step('terrain','ok');BOOT.step('map','on');return x}).catch(function(){BOOT.step('terrain','ok');return null}),API.map(cfg.lat,cfg.lon).then(function(x){BOOT.step('map','ok');return x}).catch(function(){BOOT.step('map','ok');return null}),API.calibration(cfg.lat,cfg.lon).catch(function(){return null})]);
   }).then(function(res){
+    BOOT.step('terrain','ok');BOOT.step('map','ok');BOOT.step('scene','on');
     CAL=cleanCalibration(res[2]||{});
     var t=res[0];MAP=(res[1]&&res[1].roads)?res[1]:null;
     usedReal=!!(t&&t.h&&t.h.length===t.nr*t.na);
@@ -1002,8 +1024,8 @@ function start(d){
     if(window.ResizeObserver)new ResizeObserver(function(){resize();chartDirty=true}).observe(view);
     else window.addEventListener('resize',resize);
     paintTerrain(0,S.doy);
-    requestAnimationFrame(frame);
-  });
+    requestAnimationFrame(frame);BOOT.step('scene','ok');BOOT.done();
+  }).catch(function(e){console.error(e);BOOT.fail('Impossible de charger la scène 3D')});
 }
 if(hot&&hot.ready)hot.ready(start);else start((hot&&hot.data)||{});
 })();

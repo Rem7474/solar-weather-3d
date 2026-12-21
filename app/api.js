@@ -7,7 +7,7 @@
 //   GET|PUT calibration?lat&lon      → { obstacles:[{az_from,az_to,el,label?}], scale, calibrated_at? } (PUT : corps JSON)
 //   GET geocode?q                    → [{label, lat, lon}] (web app)
 // Le jeton HA éventuel arrive par postMessage {type:'sw3d-token', token}.
-export function createApi(base = 'api/') {
+export function createApi(base = 'api/', opts = {}) {
   let token = null;
   const params = new URLSearchParams(location.search);
   if (params.get('api')) base = params.get('api');
@@ -22,6 +22,7 @@ export function createApi(base = 'api/') {
     for (let k = 0; k < 120; k++) { // 202 = génération du relief/plan en cours (premier accès à un lieu)
       r = await fetch(base + path + (qs ? '?' + qs : ''), token ? { headers: { Authorization: 'Bearer ' + token } } : {});
       if (r.status !== 202) break;
+      opts.onWait?.(path, k);
       await new Promise(res => setTimeout(res, 3000));
     }
     if (!r.ok) { const e = new Error(`${path}: HTTP ${r.status}`); e.status = r.status; throw e; }
