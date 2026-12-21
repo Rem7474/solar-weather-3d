@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { getWeather, RateLimited } from '../core/weather.js';
 import { cleanCalibration } from '../core/obstacles.js';
 import { binPower } from '../core/powerbins.js';
+import { isEnergyCsv, parseEnergyCsv } from '../core/powercsv.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const env = process.env;
@@ -42,10 +43,21 @@ const wxCache = {
 };
 
 // --- puissance mesurée : CSV (t UTC ISO ou ms, colonne P en W) ou Home Assistant (WebSocket, statistiques horaires) ---
-function csvPower(file) {
-  const [head, ...lines] = fs.readFileSync(file, 'utf8').trim().split(/\r?\n/), cols = head.split(',');
-  const ti = 0, pi = cols.indexOf('P'), tt = cols.indexOf('temp_c');
-  return lines.map(l => { const c = l.split(','), t = /^\d+$/.test(c[ti]) ? +c[ti] : Date.parse(c[ti].includes('T') || c[ti].endsWith('Z') ? c[ti] : c[ti].replace(' ', 'T') + 'Z'); return { t, p_w: +c[pi], temp_c: tt >= 0 && c[tt] !== '' ? +c[tt] : undefined }; });
+function csvPower(spec) {
+  // POWER_CSV : un ou plusieurs fichiers (séparés par des virgules) ou un dossier de *.csv
+  const files = spec.split(',').map(x => x.trim()).filter(Boolean).flatMap(f => fs.existsSync(f) && fs.statSync(f).isDirectory() ? fs.readdirSync(f).filter(n => /\.csv$/i.test(n)).sort().map(n => path.join(f, n)) : [f]);
+  const by = new Map();
+  for (const file of files) {
+    const text = fs.readFileSync(file, 'utf8');
+    let rows;
+    if (isEnergyCsv(text)) rows = parseEnergyCsv(text); // export APsystems : date;heure;datetime;energie_kWh
+    else { // t UTC (ISO ou ms), colonnes P (W) et temp_c optionnelle
+      const [head, ...lines] = text.trim().split(/\r?\n/), cols = head.split(','), pi = cols.indexOf('P'), tt = cols.indexOf('temp_c');
+      rows = lines.map(l => { const c = l.split(','), t = /^\d+$/.test(c[0]) ? +c[0] : Date.parse(c[0].includes('T') || c[0].endsWith('Z') ? c[0] : c[0].replace(' ', 'T') + 'Z'); return { t, p_w: +c[pi], temp_c: tt >= 0 && c[tt] !== '' ? +c[tt] : undefined }; });
+    }
+    for (const r of rows) by.set(r.t, r);
+  }
+  return [...by.values()].sort((a, b) => a.t - b.t);
 }
 function haStats(start, end) {
   const url = env.HA_URL.replace(/^http/, 'ws').replace(/\/$/, '') + '/api/websocket';

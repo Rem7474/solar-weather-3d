@@ -19,6 +19,7 @@ from homeassistant.helpers.storage import Store
 from . import terrain_gen
 from .calib import clean_calibration
 from .power_bins import bin_power
+from .power_csv import load_dir
 from .const import API_URL, DOMAIN, CONF_ARRAYS, CONF_INVERTER_W, CONF_LAT, CONF_LON, CONF_POWER_ENTITIES, CONF_TEMP_ENTITIES
 from .weather import RateLimited, get_weather
 
@@ -129,13 +130,13 @@ class PowerView(_Base):
     async def get(self, request):
         d = self.d
         pw, tp = list(d.get(CONF_POWER_ENTITIES) or []), list(d.get(CONF_TEMP_ENTITIES) or [])
-        if not pw:
+        if not pw and not os.path.isdir(os.path.join(self.dir, "import")):
             return self.json({"error": "aucune entité de puissance"}, 404)
         q = request.query
         start = datetime.fromtimestamp(float(q["start"]) / 1000, timezone.utc)
         end = datetime.fromtimestamp(float(q["end"]) / 1000 + 86400, timezone.utc)
-        stats = await get_instance(self.hass).async_add_executor_job(
-            statistics_during_period, self.hass, start, end, set(pw + tp), "hour", None, {"mean"})
+        stats = (await get_instance(self.hass).async_add_executor_job(
+            statistics_during_period, self.hass, start, end, set(pw + tp), "hour", None, {"mean"})) if pw else {}
         by: dict[int, dict] = {}
         for e in pw:
             for r in stats.get(e, []):
@@ -146,7 +147,11 @@ class PowerView(_Base):
                 t = int(r["start"] * 1000) if r["start"] < 1e11 else int(r["start"])
                 if t in by and r.get("mean") is not None:
                     by[t]["temp_c"] = max(by[t].get("temp_c", -99), r["mean"])
-        return self.json(sorted(by.values(), key=lambda o: o["t"]))
+        # exports APsystems déposés dans <config>/solar_weather_3d/import/*.csv : plus complets que les statistiques, prioritaires
+        for r in await self.hass.async_add_executor_job(load_dir, os.path.join(self.dir, "import")):
+            by.setdefault(r["t"], {"t": r["t"]})["p_w"] = r["p_w"]
+        t0, t1 = int(float(q["start"])), int(float(q["end"])) + 86400_000
+        return self.json(sorted((o for o in by.values() if t0 <= o["t"] <= t1 and "p_w" in o), key=lambda o: o["t"]))
 
 
 class PowerFineView(_Base):

@@ -62,3 +62,13 @@ Mesuré / modèle par heure UTC (moyenne des journées claires des 15 et 16 déc
 ## Essai de l'auto-calibration sur des mesures réelles (5 journées claires)
 
 Sur 5 journées claires (juin, août, septembre, octobre, décembre ; somme des 4 voies, rendement 0,90) : 50 heures utilisables, 7 ombrées. Résultat : `scale` ≈ 1,25 et un obstacle au sud-est (135–140°, environ 12°), cohérent avec l'ombre du matin observée à la main (140–150°, 12–17°). Les secteurs du soir (255–300°) ne sont encadrés que par une borne basse : ils sont à confirmer avec davantage de journées avant de les enregistrer. Une estimation à intervalle large (> 8°) est ramenée à la borne basse + 1°.
+
+## Import d'un export APsystems (énergie horaire)
+
+Format accepté : `date;heure;datetime;energie_kWh` (séparateur `;`, virgule décimale, heure légale française de début d'heure).
+L'énergie d'une heure en kWh vaut la puissance moyenne de cette heure : `p_w = kWh × 1000`.
+
+- **Web app** : `POWER_CSV=/chemin/export.csv` (plusieurs fichiers séparés par des virgules, ou un dossier de `*.csv`). Les fichiers au format `t,P[,temp_c]` restent acceptés.
+- **Intégration HA** : déposer les fichiers dans `<config>/solar_weather_3d/import/`. Ils sont prioritaires sur les statistiques de HA pour les heures qu'ils couvrent.
+
+L'export couvre toute la durée de vie de l'installation, sans les trous de capteur ni l'arrondi des statistiques. La résolution reste horaire ; l'historique fin à 5 min du capteur (rétention du recorder) s'y ajoute pour les derniers jours.
