@@ -84,6 +84,6 @@ export function autoCalibrate({ install, measured, weather, binDeg = 5, minClear
   }
   obstacles.forEach((o, i) => { o.factor = +med(acc[i]).toFixed(2); o.hours = acc[i].length; });
   // plus du tiers d'heures ombrées ou facteur au plancher : les mesures ne correspondent pas au modèle, on ne propose rien
-  if (shaded > 0.35 * obs.length || scale <= 0.5) return { scale: 1, obstacles: [], hours: obs.length, shaded, bins: [], reason: 'mesures incohérentes avec le modèle (jours couverts, panne ou capteur figé ?)' };
+  if (shaded > 0.35 * obs.length || scale <= 0.5) return { scale: 1, obstacles: [], hours: obs.length, shaded, bins: [], reason: 'mesures incohérentes avec le modèle (les capteurs de puissance couvrent-ils toute la puissance crête configurée ? sinon jours couverts, panne ou capteur figé)' };
   return { scale: +scale.toFixed(3), obstacles, hours: obs.length, shaded, bins };
 }
