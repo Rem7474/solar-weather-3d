@@ -58,3 +58,7 @@ Mesuré / modèle par heure UTC (moyenne des journées claires des 15 et 16 déc
 - `scale` : facteur appliqué à la puissance continue avant écrêtage, il absorbe le reste (rayonnement Open-Meteo, ciel clair simplifié).
 - `obstacles` : secteurs d'azimut (compas) où l'horizon est relevé en plus du relief et de la BD TOPO.
 - Auto-calibration (`core/autocal.js`) : sur les heures de ciel clair non écrêtées, `scale` est le 75e centile du rapport mesuré / modèle sans masque. Les heures nettement sous ce rapport donnent une borne basse d'horizon, les heures normales une borne haute, par pas de 5° d'azimut. Les secteurs dépassant le relief de base de plus de 1,5° deviennent des obstacles `auto`. Il faut des mesures horaires et plusieurs semaines de ciel clair ; le résultat est à vérifier avant l'enregistrement.
+
+## Essai de l'auto-calibration sur des mesures réelles (5 journées claires)
+
+Sur 5 journées claires (juin, août, septembre, octobre, décembre ; somme des 4 voies, rendement 0,90) : 50 heures utilisables, 7 ombrées. Résultat : `scale` ≈ 1,25 et un obstacle au sud-est (135–140°, environ 12°), cohérent avec l'ombre du matin observée à la main (140–150°, 12–17°). Les secteurs du soir (255–300°) ne sont encadrés que par une borne basse : ils sont à confirmer avec davantage de journées avant de les enregistrer. Une estimation à intervalle large (> 8°) est ramenée à la borne basse + 1°.

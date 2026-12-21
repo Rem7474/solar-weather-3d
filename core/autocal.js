@@ -43,7 +43,8 @@ export function autoCalibrate({ install, measured, weather, binDeg = 5, minClear
   const bins = [];
   for (let b = 0; b < nb; b++) {
     if (L[b] == null) continue;
-    const est = U[b] != null ? (L[b] + U[b]) / 2 : L[b] + 1; // sans borne haute : juste au-dessus du soleil masqué
+    // borne haute absente ou intervalle large (> 8°) : estimation prudente, juste au-dessus du soleil masqué ; sinon milieu
+    const est = U[b] != null && U[b] - L[b] <= 8 ? (L[b] + U[b]) / 2 : L[b] + 1;
     const bs = base((b + 0.5) * binDeg * RAD) / RAD;
     if (est > bs + 1.5) bins.push({ az: (b + 0.5) * binDeg, el: +est.toFixed(1), lo: +L[b].toFixed(1), hi: U[b] == null ? null : +U[b].toFixed(1) });
   }
