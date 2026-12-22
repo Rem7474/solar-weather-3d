@@ -218,7 +218,7 @@ var hot=window.claude&&window.claude.hot;
 
 /* ---------- state ---------- */
 var defaults={preset:'eclaircies',min:690,doy:354,tilt:45,az:143.75,kwc:1.6,speed:30,year:new Date().getFullYear()};
-var LIVE={follow:true,timer:null,p:null,wxAt:0},CAL={obstacles:[],scale:1},obsGroup=null,MODE='sim',API=null,CFG=null,D={wx:null,wxBy:new Map(),pw:new Map(),hz:null,year:null,loading:false,err:null};
+var LIVE={follow:true,timer:null,p:null,wxAt:0},CAL={obstacles:[],scale:1},obsGroup=null,MODE='sim',API=null,CFG=null,D={wx:null,wxBy:new Map(),pw:new Map(),fine:new Map(),hz:null,year:null,loading:false,err:null};
 var S=Object.assign({},defaults);
 var playing=false;
 
@@ -329,6 +329,7 @@ function calcReal(doy,min,tilt,az,kwc){
   var r=pvPower(sp,w,tilt,az,kwc,hzF);R.poa=r.poa;R.P=r.P;
   R.poacs=planeOfArray({ghi:cs.ghi,dni:cs.dni,dhi:cs.dhi},sp,tilt,az,{shade:hzF});
   var pm=D.pw.get(Math.floor(utc/HR)*HR);R.Pmeas=pm?pm.p_w/1000:null;R.Tinv=pm?pm.temp_c:null;
+  var fd=D.fine.get(utcOf(doy,0)),fr=fd&&fd.get(Math.floor(utc/300e3)*300e3);if(fr!=null){R.Pmeas=fr/1000;R.fine=true}
   if(MODE==='live'&&LIVE.p&&Math.abs(utc-Date.now())<15*60e3){R.Pmeas=LIVE.p.p_w/1000;R.live=true}
   return R;
 }
@@ -792,8 +793,18 @@ function setPresetUI(){
 function syncTime(){$('t').value=S.min;$('o-t').textContent=fmtT(S.min)}
 
 var series=null,chartKey='';
+function fetchFine(){
+  if(!isReal()||!API||!API.powerFine||!D.pw.size)return;
+  var k=utcOf(S.doy,0);if(D.fine.has(k))return;
+  D.fine.set(k,null);
+  API.powerFine(k,utcOf(S.doy,1440),300).catch(function(){return null}).then(function(F){
+    var m=new Map();((F&&F.rows)||[]).forEach(function(r){m.set(r.t,r.p_w)});
+    D.fine.set(k,m);if(m.size){series=null;chartDirty=true}
+  });
+}
 function ensureSeries(){
-  var key=[MODE,LIVE.p?Math.floor(LIVE.p.t/30000):0,S.year,D.wx?D.wx.length:0,D.pw.size,S.preset,S.doy,S.tilt,S.az,S.kwc].join('|');
+  fetchFine();
+  var key=[MODE,LIVE.p?Math.floor(LIVE.p.t/30000):0,S.year,D.wx?D.wx.length:0,D.pw.size,(D.fine.get(utcOf(S.doy,0))||{size:0}).size,S.preset,S.doy,S.tilt,S.az,S.kwc].join('|');
   if(key===chartKey&&series)return;
   chartKey=key;var act=[],cs=[],meas=[],e=0,em=0,mx=0;
   for(var m=0;m<=1440;m+=5){var R=calcAny(S.doy,m,S.preset,S.tilt,S.az,S.kwc),real=!!R.real;var a=real?R.P*1000:R.poa,c=real?Math.min(R.poacs/Math.max(R.poa,1e-6),50)*R.P*1000:R.poacs;if(real&&R.poa<1)c=0;act.push(a);cs.push(c);if(real){meas.push(R.Pmeas==null?null:R.Pmeas*1000);if(R.Pmeas!=null)em+=R.Pmeas*5/60;mx=Math.max(mx,R.Pmeas==null?0:R.Pmeas*1000)}if(m<1440)e+=R.P*5/60;mx=Math.max(mx,a,c)}
@@ -856,7 +867,7 @@ function loadYear(y){
     D.wx=rows;D.wxBy=new Map(rows.map(function(r){return [r.t,r]}));D.year=y;snowDepthAt.k=null;
     return CFG&&CFG.capabilities&&CFG.capabilities.measure?API.power(a,b).catch(function(){return []}):[];
   }).then(function(p){
-    D.pw=new Map(p.map(function(r){return [r.t,r]}));D.err=null;
+    D.fine=new Map();D.pw=new Map(p.map(function(r){return [r.t,r]}));D.err=null;
     var nc=p.filter(function(r){return r.src==='csv'}).length;setState(D.wx.length+' heures de météo'+(D.pw.size?', '+D.pw.size+' mesures de production'+(nc?' (dont '+nc+' de l’export importé)':''):'')+'.');
     if(CFG&&CFG.capabilities&&CFG.capabilities.measure)API.importStatus().then(function(st){var fs=st.files||[];setState($('dstate').textContent+' Import : '+(fs.length?fs.map(function(f){return f.name+' ('+(f.format?(f.format==='5min'?'5 min':f.format)+', '+f.rows+' lignes':'format non reconnu')+')'}).join(', '):(st.exists===false?'dossier import/ absent':'aucun fichier'))+'.')}).catch(function(){});
   }).catch(function(e){D.err=e;D.wx=null;setState(e.status===429||/429/.test(e.message)?'Quota Open-Meteo atteint, réessaie plus tard.':'Météo indisponible ('+e.message+').')})
