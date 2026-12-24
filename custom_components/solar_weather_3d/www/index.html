@@ -40,7 +40,7 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 'DM Sans',system-ui,-ap
 .hud .prod{margin-top:6px;padding-top:6px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .hud .prod b{font-size:18px;color:var(--accent)}
 .tag{position:absolute;left:10px;bottom:10px;padding:3px 9px;border-radius:99px;background:var(--hud);border:1px solid var(--line);font-size:11.5px;color:var(--muted);pointer-events:none}
-.compass{position:absolute;right:10px;top:10px;width:44px;height:44px;border-radius:50%;background:var(--hud);border:1px solid var(--line);pointer-events:none}
+.compass{position:absolute;right:10px;top:10px;width:44px;height:44px;border-radius:50%;background:var(--hud);border:1px solid var(--line);padding:0;cursor:pointer}
 .compass i{position:absolute;left:50%;top:50%;width:0;height:0;margin:-17px 0 0 -5px;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:17px solid var(--accent);transform-origin:50% 17px}
 .compass span{position:absolute;left:0;right:0;top:50%;margin-top:1px;text-align:center;font-size:10px;font-weight:600;color:var(--muted)}
 .hud .head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
@@ -57,9 +57,7 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 'DM Sans',system-ui,-ap
 .hud .prod b{font-size:15px}
 #view{min-height:180px}
 .tag{display:none}
-.compass{width:36px;height:36px}
-.compass i{margin:-13px 0 0 -4px;border-left-width:4px;border-right-width:4px;border-bottom-width:13px;transform-origin:50% 13px}
-.compass span{display:none}
+.compass{width:44px;height:44px}
 }
 #fail{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:24px;text-align:center;color:#1c2431}
 </style>
@@ -77,7 +75,7 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 'DM Sans',system-ui,-ap
     </dl>
     <div class="prod"><span id="h-kwc">Production</span><b id="h-prod">-</b></div>
   </div>
-  <div class="compass" aria-hidden="true"><i id="needle"></i><span>N</span></div>
+  <button type="button" class="compass" id="compass" aria-label="Recadrer la vue sur la maison"><i id="needle"></i><span>N</span></button>
   <div id="boot" role="status" aria-live="polite"><div class="spin"></div><h2 id="boot-t">Préparation de la scène 3D…</h2>
     <ol id="boot-s"><li data-k="config" class="on">Connexion</li><li data-k="terrain">Relief autour de la maison</li><li data-k="map">Plan (routes, bâtiments)</li><li data-k="scene">Construction de la scène</li></ol>
     <p id="boot-n"></p><p id="boot-m">Temps écoulé : 0 s</p></div>
@@ -85,57 +83,99 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 'DM Sans',system-ui,-ap
   <div id="fail">Le rendu 3D n'a pas pu démarrer sur cet appareil (WebGL indisponible).</div>
 </section>
 <style>
-#panel{flex:0 0 auto;max-height:52%;overflow-y:auto;background:var(--panel);border-top:1px solid var(--line);padding:14px 16px 20px;display:flex;flex-direction:column;gap:16px}
+#panel{flex:0 0 auto;max-height:52%;overflow-y:auto;background:var(--panel);border-top:1px solid var(--line);padding:14px 16px 20px;display:flex;flex-direction:column;gap:14px}
+#panel>*{flex:0 0 auto}
 @media (min-width:900px){#app{flex-direction:row}#panel{width:360px;max-height:none;border-top:0;border-left:1px solid var(--line)}}
 .group-title{margin:0 0 6px;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+button,select{font:inherit;color:var(--ink);background:var(--ctl);border:1px solid var(--line);border-radius:8px;padding:6px 11px;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .seg{display:flex;flex-wrap:wrap;gap:6px}
-.seg button,.play button,.play select{font:inherit;color:var(--ink);background:var(--ctl);border:1px solid var(--line);border-radius:8px;padding:6px 11px;cursor:pointer}
-.seg button[aria-checked="true"],.play button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
-.seg button:focus-visible,.play button:focus-visible,.play select:focus-visible,input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.seg button[aria-checked="true"],button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+#bar,#more,.tabpane{display:flex;flex-direction:column;gap:10px}
+.tabpane{gap:14px}
+.tabpane[hidden]{display:none}
+#datablock{display:flex;gap:8px;justify-content:space-between;align-items:center}
+#modes{flex:1;flex-wrap:nowrap;gap:0}
+#modes button{flex:1;border-radius:0}
+#modes button:first-child{border-radius:8px 0 0 8px}
+#modes button:last-child{border-radius:0 8px 8px 0;border-left:0}
+#liveBtn::before{content:'●';margin-right:6px;font-size:10px}
+.daterow{display:flex;align-items:center;gap:8px}
+.daterow button{min-width:40px;font-size:18px;line-height:1}
+.daterow #o-d{min-width:104px;text-align:center;font-weight:600}
+.daterow #o-t{margin-left:auto;font-size:18px;font-weight:600}
 .ctls{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
 .ctl label{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted);margin-bottom:2px}
 .ctl output{color:var(--ink);font-weight:500}
-input[type=range]{width:100%;margin:0;accent-color:var(--accent)}
+input[type=range]{width:100%;margin:0;accent-color:var(--accent);touch-action:pan-y}
 .play{display:flex;gap:8px;align-items:center}
+.chk{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--muted)}
 .chart-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .chart-head output{font-size:12.5px;color:var(--ink);font-weight:500}
 .chart{position:relative}
-#chart{display:block;width:100%;height:150px}
+#chart{display:block;width:100%;height:150px;touch-action:pan-y;cursor:ew-resize}
 #cur{position:absolute;top:8px;bottom:20px;width:0;border-left:1.5px solid var(--accent);pointer-events:none}
-.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-top:4px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted)}
 .legend i{display:inline-block;width:14px;height:0;border-top:2px solid var(--accent);vertical-align:middle;margin-right:5px}
 .legend i.dash{border-top:2px dashed var(--muted)}
 .note{margin:0;font-size:12.5px;color:var(--muted)}
-#more{display:flex;flex-direction:column;gap:16px}
+#alert:empty{display:none}
+#liveblock{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#nowBtn:disabled{display:none}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--muted);padding:9px 4px}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
 .handle{display:none}
 @media (max-width:899px){
-#panel{max-height:62%;gap:10px;padding:6px 14px 14px}
-#panel:not(.open){overflow:hidden}
-#panel:not(.open) #more{display:none}
-.handle{display:flex;align-items:center;justify-content:space-between;width:100%;font:inherit;font-weight:600;color:var(--ink);background:none;border:0;padding:6px 0 2px;cursor:pointer}
-.handle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.handle::after{content:'';width:8px;height:8px;margin-right:4px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-135deg);transition:transform .2s}
-#panel.open .handle::after{transform:rotate(45deg)}
-.handle + div .group-title{display:none}
-.seg{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
-.seg button{flex:0 0 auto;padding:6px 11px}
+#panel{max-height:66%;gap:10px;padding:0 14px 12px}
+#panel:not(.open){overflow:hidden;max-height:none}
+#panel:not(.open) #more,#panel:not(.open) .legend{display:none}
+.handle{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:36px;font-size:12.5px;color:var(--muted);background:none;border:0;padding:0}
+.handle::after{content:'';width:7px;height:7px;margin-top:4px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-135deg)}
+#panel.open .handle::after{transform:rotate(45deg);margin-top:-3px}
+#panel button,#panel select,#panel input[type=number],#panel input[type=search]{min-height:44px}
+#panel input[type=range]{height:36px}
+#panel .handle{min-height:36px}
+.daterow button{min-width:48px}
+.chk{min-height:44px}
+.chk input{width:22px;height:22px}
+#chart{height:104px}
 }
 </style>
 <aside id="panel">
-  <button type="button" id="sheet" class="handle" aria-expanded="false" aria-controls="more">Réglages et courbe</button>
-  <div id="datablock" style="display:none">
-    <h2 class="group-title">Données</h2>
-    <div class="seg" role="radiogroup" aria-label="Source de la météo" id="modes">
-      <button type="button" role="radio" data-m="sim" aria-checked="true">Simulée</button>
-      <button type="button" role="radio" data-m="reel">Météo réelle</button>
-      <button type="button" role="radio" data-m="live" id="liveBtn" style="display:none">Temps réel</button>
+  <button type="button" id="sheet" class="handle" aria-expanded="false" aria-controls="more">Plus de réglages</button>
+  <div id="bar">
+    <div id="datablock" style="display:none">
+      <div class="seg" role="radiogroup" aria-label="Source des données" id="modes">
+        <button type="button" role="radio" data-m="reel" id="reelBtn">Mes données</button>
+        <button type="button" role="radio" data-m="sim" aria-checked="true">Simulation</button>
+      </div>
+      <button type="button" id="liveBtn" aria-pressed="false" style="display:none">Direct</button>
     </div>
-    <div id="locbox" style="display:none;margin-top:8px">
-      <div class="ctl"><label for="q">Lieu (adresse en France)</label>
-        <div class="play"><input id="q" type="search" placeholder="12 rue de la Gare, ville" style="flex:1;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--ctl);color:var(--ink)"><button type="button" id="go">Chercher</button></div></div>
+    <p class="note" id="alert" role="status"></p>
+    <div class="daterow">
+      <button type="button" id="dayPrev" aria-label="Jour précédent">‹</button>
+      <output id="o-d" for="d"></output>
+      <button type="button" id="dayNext" aria-label="Jour suivant">›</button>
+      <output id="o-t" for="t"></output>
     </div>
-    <p class="note" id="dstate" style="margin-top:6px"></p>
+    <input id="t" type="range" min="0" max="1440" step="5" aria-label="Heure">
+    <div class="chart-head"><h2 class="group-title" style="margin:0" id="chart-title">Éclairement sur les panneaux</h2><output id="energy"></output></div>
+    <div class="chart"><canvas id="chart" aria-label="Courbe d'éclairement sur les panneaux au cours de la journée"></canvas><div id="cur"></div></div>
+    <div class="legend"><span><i></i><b id="lg-act" style="font-weight:400">Simulé, météo choisie</b></span><span id="lg-meas" style="display:none"><i style="border-color:var(--ink)"></i>Mesurée</span><span><i class="dash"></i>Ciel clair</span></div>
+    <div id="liveblock" style="display:none">
+      <p class="note" id="liveState">Production lue en direct.</p>
+      <button type="button" id="nowBtn">Maintenant</button>
+    </div>
   </div>
+  <div id="more">
+    <div class="tabs" role="tablist" id="tabs">
+      <button type="button" role="tab" data-tab="jour" aria-selected="true">Journée</button>
+      <button type="button" role="tab" data-tab="pan" aria-selected="false">Panneaux</button>
+      <button type="button" role="tab" data-tab="cal" aria-selected="false">Calage</button>
+    </div>
+    <section class="tabpane" data-pane="jour">
   <div id="simblock">
     <h2 class="group-title">Météo du jour</h2>
     <div class="seg" role="radiogroup" aria-label="Météo simulée" id="presets">
@@ -146,6 +186,37 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent)}
       <button type="button" role="radio" data-p="neige">Neige</button>
     </div>
   </div>
+      <div class="ctl"><label for="d">Jour de l’année</label><input id="d" type="range" min="1" max="365" step="1"></div>
+      <div id="yearblock" style="display:none">
+        <div class="ctl"><label for="year">Année <output id="o-year"></output></label><input id="year" type="range" min="2020" max="2026" step="1"></div>
+      </div>
+      <div class="play">
+      <button type="button" id="play" aria-pressed="false">Lecture</button>
+      <label for="speed" style="color:var(--muted);font-size:12.5px">Vitesse</label>
+      <select id="speed">
+        <option value="10">Lente, 10 min/s</option>
+        <option value="30">Normale, 30 min/s</option>
+        <option value="90">Rapide, 90 min/s</option>
+      </select>
+      </div>
+      <label class="chk"><input type="checkbox" id="sunPathOn" checked> Trajectoire du soleil</label>
+    <div id="annual" style="display:none;margin-top:10px"><div class="chart-head"><h2 class="group-title" style="margin:0">Bilan de l’année (simulé)</h2><output id="annual-total"></output></div><canvas id="chart2" style="display:block;width:100%;height:120px" aria-label="Production mensuelle simulée"></canvas></div>
+    </section>
+    <section class="tabpane" data-pane="pan" hidden>
+      <p class="note">Essaie une autre orientation ou une autre puissance : la courbe se recalcule.</p>
+    <div class="ctls">
+      <div class="ctl"><label for="tilt">Inclinaison <output id="o-tilt"></output></label><input id="tilt" type="range" min="0" max="90" step="1"></div>
+      <div class="ctl"><label for="az">Orientation <output id="o-az"></output></label><input id="az" type="range" min="0" max="360" step="5"></div>
+      <div class="ctl"><label for="kwc">Puissance crête <output id="o-kwc"></output></label><input id="kwc" type="range" min="0.4" max="12" step="0.1"></div>
+    </div>
+      <div class="play"><button type="button" id="resetInstall" disabled>Revenir à mon installation</button></div>
+    <div id="locbox" style="display:none;margin-top:8px">
+      <div class="ctl"><label for="q">Lieu (adresse en France)</label>
+        <div class="play"><input id="q" type="search" placeholder="12 rue de la Gare, ville" style="flex:1;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--ctl);color:var(--ink)"><button type="button" id="go">Chercher</button></div></div>
+    </div>
+    </section>
+    <section class="tabpane" data-pane="cal" hidden>
+      <p class="note" id="dstate"></p>
   <div id="calblock" style="display:none">
     <h2 class="group-title">Obstacles et calibration</h2>
     <p class="note">Secteurs d’azimut (0° = nord, 90° = est) où l’horizon est relevé. Ils s’ajoutent au relief et aux bâtiments IGN.</p>
@@ -155,47 +226,9 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent)}
     <div class="play" style="margin-top:6px"><button type="button" id="calSave">Enregistrer</button></div>
     <p class="note" id="calState" style="margin-top:6px"></p>
   </div>
-  <div id="liveblock" style="display:none">
-    <p class="note" id="liveState">L’heure suit l’horloge ; la production est lue en direct (toutes les 30 s).</p>
-    <div class="play" style="margin-top:6px"><button type="button" id="nowBtn">Revenir à maintenant</button></div>
+      <p class="note">Relief et bâtiments IGN autour de la maison. Les montagnes masquent le soleil quand il passe derrière elles. Glisse sur la vue pour tourner, pince pour zoomer.</p>
+    </section>
   </div>
-  <div id="yearblock" style="display:none">
-    <div class="ctl"><label for="year">Année <output id="o-year"></output></label><input id="year" type="range" min="2020" max="2026" step="1"></div>
-  </div>
-  <div id="more">
-  <div>
-    <h2 class="group-title">Moment</h2>
-    <div class="ctls">
-      <div class="ctl"><label for="t">Heure <output id="o-t"></output></label><input id="t" type="range" min="0" max="1440" step="5"></div>
-      <div class="ctl"><label for="d">Jour <output id="o-d"></output></label><input id="d" type="range" min="1" max="365" step="1"></div>
-    </div>
-    <label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:12.5px;color:var(--muted)"><input type="checkbox" id="sunPathOn" checked> Trajectoire du soleil</label>
-    <div class="play" style="margin-top:12px">
-      <button type="button" id="play" aria-pressed="false">Lecture</button>
-      <label for="speed" style="color:var(--muted);font-size:12.5px">Vitesse</label>
-      <select id="speed">
-        <option value="10">Lente, 10 min/s</option>
-        <option value="30">Normale, 30 min/s</option>
-        <option value="90">Rapide, 90 min/s</option>
-      </select>
-    </div>
-  </div>
-  <div>
-    <h2 class="group-title">Panneaux</h2>
-    <div class="ctls">
-      <div class="ctl"><label for="tilt">Inclinaison <output id="o-tilt"></output></label><input id="tilt" type="range" min="0" max="90" step="1"></div>
-      <div class="ctl"><label for="az">Orientation <output id="o-az"></output></label><input id="az" type="range" min="0" max="360" step="5"></div>
-      <div class="ctl"><label for="kwc">Puissance crête <output id="o-kwc"></output></label><input id="kwc" type="range" min="0.4" max="12" step="0.1"></div>
-    </div>
-  </div>
-  <div>
-    <div class="chart-head"><h2 class="group-title" style="margin:0" id="chart-title">Éclairement sur les panneaux</h2><output id="energy"></output></div>
-    <div class="chart"><canvas id="chart" aria-label="Courbe d'éclairement sur les panneaux au cours de la journée"></canvas><div id="cur"></div></div>
-    <div class="legend"><span><i></i><b id="lg-act" style="font-weight:400">Simulé, météo choisie</b></span><span id="lg-meas" style="display:none"><i style="border-color:var(--ink)"></i>Mesurée</span><span><i class="dash"></i>Ciel clair</span></div>
-    <div id="annual" style="display:none;margin-top:10px"><div class="chart-head"><h2 class="group-title" style="margin:0">Bilan de l’année (simulé)</h2><output id="annual-total"></output></div><canvas id="chart2" style="display:block;width:100%;height:120px" aria-label="Production mensuelle simulée"></canvas></div>
-  </div>
-  <p class="note">Relief, routes, bâtiments, bois et ruisseaux viennent de l'IGN (RGE ALTI et BD TOPO) autour de la maison. Le bâtiment tourne et change de pente avec les panneaux, le voisinage reste en place. Les montagnes masquent le soleil quand il passe derrière elles : la courbe tient compte de cet horizon. La météo et la production restent simulées. La version réelle lirait l'historique du micro-onduleur et la météo passée. Glisse dans la vue pour tourner, pince ou molette pour zoomer.</p>
-</div>
 </aside>
 </div>
 
@@ -707,7 +740,7 @@ function resize(){
 var skyNight=new THREE.Color(0x070b1a),skyDusk=new THREE.Color(0xe9906a),skyDay=new THREE.Color(0x86bde8),sky=new THREE.Color(),gray=new THREE.Color();
 var cloudWhite=new THREE.Color(0xffffff),cloudGrey=new THREE.Color(0x848e9b),warm=new THREE.Color(0xffb877),neutral=new THREE.Color(0xfff4e0);
 var leafBase=new THREE.Color(0x3f7d4a),leafSnow=new THREE.Color(0xe6eef3),roofBase=new THREE.Color(0x4d5762),roofSnow=new THREE.Color(0xeef3f7);
-var rainTilt=0;
+var rainTilt=0,moon=new THREE.Color(0x8ea6d8);
 function applyScene(R,dt){
   var sp=R.sp, eld=sp.el/RAD, w=R.w, c=w.c;
   var L=smooth(-4,10,eld);
@@ -716,7 +749,8 @@ function applyScene(R,dt){
   sky.lerp(gray,c*0.85);
   scene.background.copy(sky);scene.fog.color.copy(sky);
   hemi.color.copy(sky).lerp(new THREE.Color(0xffffff),0.35);
-  hemi.intensity=0.13+0.55*L*(0.75+0.3*c);
+  hemi.color.lerp(moon,1-L);
+  hemi.intensity=0.75*(1-L)+L*(0.13+0.55*(0.75+0.3*c));
   var dx=Math.sin(sp.az)*Math.cos(sp.el), dy=Math.sin(sp.el), dz=-Math.cos(sp.az)*Math.cos(sp.el);
   sunLight.position.set(dx*600,dy*600,dz*600);
   sunLight.intensity=1.4*R.dirK*smooth(0,6,eld);
@@ -815,7 +849,7 @@ function ensureSeries(){
   $('lg-act').textContent=series.real?'Simulée, météo réelle':'Simulé, météo choisie';
   $('lg-meas').style.display=series.meas?'':'none';
 }
-var PAD={l:36,r:8,t:8,b:20};
+var PAD={l:36,r:14,t:8,b:20};
 function drawChart(){
   ensureSeries();
   var cv=$('chart'),rc=cv.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2);
@@ -859,7 +893,9 @@ function updateHud(R){
 }
 
 /* ---------- données : chargement et bascule de mode ---------- */
-function setState(t){var el=$('dstate');if(el)el.textContent=t||''}
+function setState(t){var el=$('dstate');if(el)el.textContent=t||'';
+  // chargements et erreurs restent visibles hors de l'onglet Calage
+  var a=$('alert');if(a)a.textContent=/^(Chargement|Recherche|Météo indisponible|Quota|Adresse)/.test(t||'')?t:''}
 /* mode temps réel : seulement les derniers jours (la neige au sol dépend des 10 précédents) et la production du jour */
 function recentStart(){return Math.floor(Date.now()/864e5-11)*864e5}
 function loadRecent(){
@@ -999,7 +1035,8 @@ function liveTick(){
 }
 function liveStop(){if(LIVE.timer){clearInterval(LIVE.timer);LIVE.timer=null}LIVE.p=null}
 function setMode(m){
-  MODE=m;Array.prototype.forEach.call($('modes').children,function(b){b.setAttribute('aria-checked',String(b.dataset.m===m))});
+  MODE=m;Array.prototype.forEach.call($('modes').children,function(b){b.setAttribute('aria-checked',String(b.dataset.m===(m==='sim'?'sim':'reel')))});
+  $('liveBtn').setAttribute('aria-pressed',String(m==='live'));
   $('simblock').style.display=m==='sim'?'':'none';$('yearblock').style.display=m==='reel'?'':'none';
   $('annual').style.display=m==='reel'?'':'none';$('liveblock').style.display=m==='live'?'':'none';
   liveStop();
@@ -1071,9 +1108,30 @@ function frame(now){
   renderer.render(scene,camera);
 }
 
+function nudge(id,v){var el=$(id);el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))}
+function installed(){if(!CFG||!CFG.arrays||!CFG.arrays.length)return null;var a=CFG.arrays[0];return {tilt:a.tilt,az:a.az,kwc:CFG.arrays.reduce(function(s,x){return s+x.kwc},0)}}
+function syncReset(){var i=installed();$('resetInstall').style.display=i?'':'none';if(i)$('resetInstall').disabled=['tilt','az','kwc'].every(function(k){return Math.abs(+$(k).value-i[k])<=+$(k).step/2})}
+function wirePanel(){
+  $('tabs').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
+    Array.prototype.forEach.call(this.children,function(x){x.setAttribute('aria-selected',String(x===b))});
+    Array.prototype.forEach.call(document.querySelectorAll('.tabpane'),function(x){x.hidden=x.dataset.pane!==b.dataset.tab});
+    if(MODE==='reel')drawAnnual();syncReset()});
+  $('dayPrev').addEventListener('click',function(){nudge('d',Math.max(1,S.doy-1))});
+  $('dayNext').addEventListener('click',function(){nudge('d',Math.min(365,S.doy+1))});
+  $('resetInstall').addEventListener('click',function(){var i=installed();if(!i)return;['tilt','az','kwc'].forEach(function(k){nudge(k,i[k]);S[k]=i[k];$('o-'+k).textContent=fmts[k](i[k])});chartDirty=true;syncReset()});
+  ['tilt','az','kwc'].forEach(function(k){$(k).addEventListener('input',syncReset)});
+  var cv=$('chart'),down=false;
+  function scrub(e){var r=cv.getBoundingClientRect(),f=clamp((e.clientX-r.left-PAD.l)/(r.width-PAD.l-PAD.r),0,1);nudge('t',Math.round(f*288)*5);placeCursor()}
+  cv.addEventListener('pointerdown',function(e){down=true;cv.setPointerCapture(e.pointerId);scrub(e)});
+  cv.addEventListener('pointermove',function(e){if(down)scrub(e)});
+  ['pointerup','pointercancel'].forEach(function(n){cv.addEventListener(n,function(){down=false})});
+  $('t').addEventListener('input',placeCursor);
+  $('compass').addEventListener('click',function(){cam.az=-0.55;cam.el=0.36;cam.dist=40;placeCam()});
+}
 function initData(){
   if(!CFG)return;
-  $('datablock').style.display='';$('liveBtn').style.display='';
+  $('datablock').style.display='';
+  if(CFG.capabilities&&CFG.capabilities.measure)$('liveBtn').style.display='';else $('reelBtn').textContent='Météo réelle';
   if(CFG.capabilities&&CFG.capabilities.editLocation){
     $('locbox').style.display='';
     var go=function(){var q=$('q').value.trim();if(!q)return;setState('Recherche…');API.geocode(q).then(function(r){
@@ -1099,6 +1157,8 @@ function start(d){
   ['t','d'].forEach(function(id){$(id).addEventListener('input',function(){if(MODE==='live'){LIVE.follow=false;$('nowBtn').disabled=false;if(D.partial&&!D.loading&&utcOf(S.doy,0)<recentStart()+10*864e5)loadYear(S.year)}})});
   $('play').addEventListener('click',function(){if(MODE==='live'){LIVE.follow=false;$('nowBtn').disabled=false}});
   $('modes').addEventListener('click',function(e){var b=e.target.closest('button');if(b)setMode(b.dataset.m)});
+  $('liveBtn').addEventListener('click',function(){setMode(MODE==='live'?'reel':'live')});
+  wirePanel();
   $('year').value=S.year;$('o-year').textContent=S.year;
   $('year').addEventListener('input',function(){S.year=+this.value;$('o-year').textContent=S.year;snowDepthAt.k=null;loadYear(S.year)});
   ['tilt','az','kwc'].forEach(function(id){$(id).addEventListener('input',function(){if(MODE==='reel')drawAnnual()})});
@@ -1106,7 +1166,7 @@ function start(d){
   hudEl.addEventListener('click',togHud);
   hudEl.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();togHud()}});
   var sheet=$('sheet');
-  sheet.addEventListener('click',function(){var o=$('panel').classList.toggle('open');sheet.setAttribute('aria-expanded',String(o));sheet.textContent=o?'Réduire les réglages':'Réglages et courbe';chartDirty=true;requestAnimationFrame(function(){chartDirty=true})});
+  sheet.addEventListener('click',function(){var o=$('panel').classList.toggle('open');sheet.setAttribute('aria-expanded',String(o));sheet.textContent=o?'Moins de réglages':'Plus de réglages';if(o&&MODE==='reel')requestAnimationFrame(drawAnnual);chartDirty=true;requestAnimationFrame(function(){chartDirty=true})});
   $('play').addEventListener('click',function(){playing=!playing;this.setAttribute('aria-pressed',String(playing));this.textContent=playing?'Pause':'Lecture'});
   if(hot&&hot.snapshot)save();
   window.addEventListener('resize',function(){chartDirty=true});
