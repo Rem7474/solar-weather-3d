@@ -115,12 +115,17 @@ function haFine(start, end, step) {
   });
 }
 async function powerFine(start, end, step) {
+  let csv = null;
   if (env.POWER_CSV) { // points bruts du fichier (5 min) : couvrent toute l'année, intervalle vérifié
     const { points } = csvLoad(env.POWER_CSV);
-    if (points.length) { const f = fineFromPoints(shiftPoints(points, csvShifts), step); return { ...f, rows: f.rows.filter(r => r.t >= start && r.t < end) }; }
+    if (points.length) { const f = fineFromPoints(shiftPoints(points, csvShifts), step); csv = { ...f, rows: f.rows.filter(r => r.t >= start && r.t < end) }; }
   }
-  if (!(env.HA_URL && env.HA_TOKEN)) return null;
-  return haFine(Math.max(start, Date.now() - 60 * 864e5), Math.min(end, Date.now()), step); // recorder : fenêtre limitée
+  if (!(env.HA_URL && env.HA_TOKEN)) return csv;
+  const rec = await haFine(Math.max(start, Date.now() - 60 * 864e5), Math.min(end, Date.now()), step); // recorder : fenêtre limitée
+  if (!csv || !rec) return csv || rec;
+  // l'historique HA complète ce que l'export ne couvre pas (aujourd'hui notamment)
+  const seen = new Set(csv.rows.map(r => r.t));
+  return { ...rec, rows: [...csv.rows, ...rec.rows.filter(r => !seen.has(r.t))].sort((a, b) => a.t - b.t) };
 }
 // puissance instantanée actuelle (états courants des capteurs, API REST de HA)
 async function powerNow() {

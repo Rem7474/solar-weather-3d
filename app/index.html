@@ -830,11 +830,15 @@ function syncTime(){$('t').value=S.min;$('o-t').textContent=fmtT(S.min)}
 var series=null,chartKey='';
 function fetchFine(){
   if(!isReal()||!API||!API.powerFine||!D.pw.size)return;
-  var k=utcOf(S.doy,0);if(D.fine.has(k))return;
-  D.fine.set(k,null);
-  API.powerFine(k,utcOf(S.doy,1440),300).catch(function(){return null}).then(function(F){
-    var m=new Map();((F&&F.rows)||[]).forEach(function(r){m.set(r.t,r.p_w)});
-    D.fine.set(k,m);if(m.size){series=null;chartDirty=true}
+  var k=utcOf(S.doy,0),end=utcOf(S.doy,1440),old=D.fine.get(k),now=Date.now();
+  // un jour passé est lu une fois ; le jour en cours est relu toutes les 5 min
+  if(D.fine.has(k)&&!(old&&end>now&&now-old.at>300e3))return;
+  if(old)old.at=now;else D.fine.set(k,null);
+  var store=D.fine;
+  API.powerFine(k,end,300).catch(function(){return null}).then(function(F){
+    var m=new Map();((F&&F.rows)||[]).forEach(function(r){m.set(r.t,r.p_w)});m.at=now;
+    if(!m.size&&old)return;
+    store.set(k,m);if(m.size&&store===D.fine){series=null;chartDirty=true}
   });
 }
 function ensureSeries(){

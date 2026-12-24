@@ -2,7 +2,7 @@
 // moyennes pondérées par le temps sur des pas réguliers, en vérifiant l'intervalle réel entre les mesures.
 // Une valeur n'est valable que pendant `hold` après sa date (1,5 × l'intervalle médian du capteur, bornée) : au-delà
 // c'est un trou (capteur figé, ECU hors ligne), jamais une valeur répétée. Un pas n'est gardé que s'il est couvert à
-// `minCover` par chacun des capteurs.
+// `minCover` par chacun des capteurs en service. Un capteur sans aucune valeur à ±24 h (remplacé, retiré) n'est pas attendu.
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
@@ -13,6 +13,14 @@ export function medianInterval(points) {
   if (!g.length) return null;
   g.sort((a, b) => a - b);
   return g[Math.floor(g.length / 2)];
+}
+
+const AWAY = 24 * 3600e3;
+/** Vrai si le capteur a au moins une valeur entre a et b (points triés). */
+function inService(times, a, b) {
+  let lo = 0, hi = times.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (times[m] < a) lo = m + 1; else hi = m; }
+  return lo < times.length && times[lo] <= b;
 }
 
 /** Intégrale et durée valide de chaque pas pour un capteur. */
@@ -28,7 +36,7 @@ function bin1(points, start, end, step) {
       sum[b] += v * d; cov[b] += d; a = e;
     }
   }
-  return { sum, cov, g };
+  return { sum, cov, g, times: points.filter(p => p[1] != null).map(p => p[0]) };
 }
 
 /**
@@ -41,7 +49,8 @@ export function binPower(series, { start, end, step = 300e3, minCover = 0.8 }) {
   let dropped = 0;
   for (let b = 0; b < n; b++) {
     let p = 0, c = 1, any = false;
-    for (const r of res) { const cv = r.cov[b] / step; c = Math.min(c, cv); if (r.cov[b] > 0) { p += r.sum[b] / r.cov[b]; any = true; } }
+    const t = start + b * step;
+    for (const r of res) { if (!r.cov[b] && !inService(r.times, t - AWAY, t + step + AWAY)) continue; const cv = r.cov[b] / step; c = Math.min(c, cv); if (r.cov[b] > 0) { p += r.sum[b] / r.cov[b]; any = true; } }
     if (!any) continue;
     if (c < minCover) { dropped++; continue; }
     rows.push({ t: start + b * step, dt: step, p_w: +p.toFixed(1), cover: +c.toFixed(2) });

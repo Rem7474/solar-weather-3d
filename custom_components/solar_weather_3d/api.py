@@ -210,15 +210,15 @@ class PowerFineView(_Base):
         q = request.query
         now = datetime.now(timezone.utc)
         _rows, pts = await self.hass.async_add_executor_job(load_dir_full, os.path.join(self.dir, "import"))
-        if pts:  # export à 5 min déposé dans import/ : toute la période, intervalle vérifié
-            shifts = (self.hass.data.get(DOMAIN) or {}).get("_csv_shifts") or {}
-            f = fine_from_points(shift_points(pts, shifts), min(900, max(60, round(float(q.get("step", 300)) / 60) * 60)) * 1000)
-            a, b = float(q.get("start", 0)), float(q.get("end", now.timestamp() * 1000))
-            f["rows"] = [r for r in f["rows"] if a <= r["t"] < b]
-            return self.json(f)
-        if not pw:
-            return self.json({"error": "aucune entité de puissance"}, 404)
         step = min(900, max(60, round(float(q.get("step", 300)) / 60) * 60)) * 1000
+        csv = None
+        if pts:  # export à 5 min déposé dans import/ : toute la période qu'il couvre, intervalle vérifié
+            shifts = (self.hass.data.get(DOMAIN) or {}).get("_csv_shifts") or {}
+            csv = fine_from_points(shift_points(pts, shifts), step)
+            a, b = float(q.get("start", 0)), float(q.get("end", now.timestamp() * 1000))
+            csv["rows"] = [r for r in csv["rows"] if a <= r["t"] < b]
+        if not pw:
+            return self.json(csv) if csv else self.json({"error": "aucune entité de puissance"}, 404)
         end = min(float(q.get("end", now.timestamp() * 1000)), now.timestamp() * 1000)
         start = max(float(q.get("start", end - 10 * 86400e3)), end - 60 * 86400e3)  # recorder : fenêtre limitée
         start_dt, end_dt = datetime.fromtimestamp(start / 1000, timezone.utc), datetime.fromtimestamp(end / 1000, timezone.utc)
@@ -245,7 +245,11 @@ class PowerFineView(_Base):
 
         series = await get_instance(self.hass).async_add_executor_job(load)
         s0 = -(-int(start) // step) * step
-        return self.json(bin_power(series, s0, int(end), step))
+        rec = bin_power(series, s0, int(end), step)
+        if csv:  # l'historique HA complète ce que l'export ne couvre pas (aujourd'hui notamment)
+            seen = {r["t"] for r in csv["rows"]}
+            rec["rows"] = sorted(csv["rows"] + [r for r in rec["rows"] if r["t"] not in seen], key=lambda r: r["t"])
+        return self.json(rec)
 
 
 def register_views(hass: HomeAssistant, entry) -> None:

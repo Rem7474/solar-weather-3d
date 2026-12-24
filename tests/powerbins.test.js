@@ -28,3 +28,9 @@ test('somme des capteurs, et un capteur indisponible écarte le pas', () => {
   assert.deepEqual(r.rows.map(x => x.p_w), [150, 150]);
   assert.equal(r.dropped, 1);
 });
+
+test('un capteur remplacé (aucune valeur dans la journée) n’empêche pas les mesures fines', () => {
+  const a = pts(300e3, [100, 100, 100]), ancien = [[T0, null]];
+  const r = binPower({ a, ancien }, { start: T0, end: T0 + 900e3, step: 300e3 });
+  assert.deepEqual(r.rows.map(x => x.p_w), [100, 100, 100]);
+});

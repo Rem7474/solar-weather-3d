@@ -23,6 +23,11 @@ class T(unittest.TestCase):
         self.assertEqual([x["p_w"] for x in r["rows"]], [150, 150])
         self.assertEqual(r["dropped"], 1)
 
+    def test_capteur_remplace(self):
+        a = [[T0 + i * 300_000, 100] for i in range(3)]
+        r = p.bin_power({"a": a, "ancien": [[T0, None]]}, T0, T0 + 900_000)
+        self.assertEqual([x["p_w"] for x in r["rows"]], [100, 100, 100])
+
 
 if __name__ == "__main__":
     unittest.main()
