@@ -13,7 +13,7 @@ class SolarWeather3DPanel extends HTMLElement {
     window.addEventListener('resize', this._fit);
     this._frame = document.createElement('iframe');
     this._frame.style.cssText = 'border:0;width:100%;height:100%;display:block';
-    this._frame.src = `${base}/index.html?api=${encodeURIComponent(api)}&auth=ha&mode=reel`;
+    this._frame.src = `${base}/index.html?api=${encodeURIComponent(api)}&auth=ha`;
     this.appendChild(this._frame);
     this._onMsg = e => { if (e.source === this._frame.contentWindow && e.data?.type === 'sw3d-ready') this._send(); };
     window.addEventListener('message', this._onMsg);

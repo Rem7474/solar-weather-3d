@@ -169,6 +169,7 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent)}
       <div class="ctl"><label for="t">Heure <output id="o-t"></output></label><input id="t" type="range" min="0" max="1440" step="5"></div>
       <div class="ctl"><label for="d">Jour <output id="o-d"></output></label><input id="d" type="range" min="1" max="365" step="1"></div>
     </div>
+    <label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:12.5px;color:var(--muted)"><input type="checkbox" id="sunPathOn" checked> Trajectoire du soleil</label>
     <div class="play" style="margin-top:12px">
       <button type="button" id="play" aria-pressed="false">Lecture</button>
       <label for="speed" style="color:var(--muted);font-size:12.5px">Vitesse</label>
@@ -218,7 +219,7 @@ var hot=window.claude&&window.claude.hot;
 
 /* ---------- state ---------- */
 var defaults={preset:'eclaircies',min:690,doy:354,tilt:45,az:143.75,kwc:1.6,speed:30,year:new Date().getFullYear()};
-var LIVE={follow:true,timer:null,p:null,wxAt:0},CAL={obstacles:[],scale:1},obsGroup=null,MODE='sim',API=null,CFG=null,D={wx:null,wxBy:new Map(),pw:new Map(),fine:new Map(),hz:null,year:null,loading:false,err:null};
+var LIVE={follow:true,timer:null,p:null,wxAt:0},CAL={obstacles:[],scale:1},obsGroup=null,MODE='sim',API=null,CFG=null,D={seq:0,partial:false,at:0,wx:null,wxBy:new Map(),pw:new Map(),fine:new Map(),hz:null,year:null,loading:false,err:null};
 var S=Object.assign({},defaults);
 var playing=false;
 
@@ -859,14 +860,33 @@ function updateHud(R){
 
 /* ---------- données : chargement et bascule de mode ---------- */
 function setState(t){var el=$('dstate');if(el)el.textContent=t||''}
+/* mode temps réel : seulement les derniers jours (la neige au sol dépend des 10 précédents) et la production du jour */
+function recentStart(){return Math.floor(Date.now()/864e5-11)*864e5}
+function loadRecent(){
+  var seq=++D.seq,y=S.year,a=recentStart(),b=Date.now(),pre=LIVE.pre;LIVE.pre=null;
+  setState('Chargement de la météo du jour…');
+  return (pre||API.weather(DEM.lat0,DEM.lon0,a,b)).then(function(rows){
+    if(seq!==D.seq)return;
+    D.wx=rows;D.wxBy=new Map(rows.map(function(r){return [r.t,r]}));D.year=y;D.partial=true;D.err=null;snowDepthAt.k=null;
+    setState('');series=null;chartDirty=true;var btn=$('autocal');if(btn)btn.disabled=false;
+    if(!(CFG&&CFG.capabilities&&CFG.capabilities.measure))return;
+    var n=nowLocal();
+    return API.power(utcOf(n.doy,0),b).then(function(p){
+      if(seq!==D.seq)return;
+      D.fine=new Map();D.pw=new Map(p.map(function(r){return [r.t,r]}));series=null;chartDirty=true;
+    }).catch(function(){});
+  }).catch(function(e){if(seq!==D.seq)return;D.err=e;setState('Météo indisponible ('+e.message+').')});
+}
 function loadYear(y){
-  if(D.year===y&&D.wx)return Promise.resolve();
-  D.loading=true;setState('Chargement de la météo '+y+'…');
+  if(D.year===y&&D.wx&&!D.partial)return Promise.resolve();
+  var seq=++D.seq;D.loading=true;setState('Chargement de la météo '+y+'…');
   var a=Date.UTC(y,0,1),b=Math.min(Date.UTC(y,11,31),Date.now());
   return API.weather(DEM.lat0,DEM.lon0,a,b).then(function(rows){
-    D.wx=rows;D.wxBy=new Map(rows.map(function(r){return [r.t,r]}));D.year=y;snowDepthAt.k=null;
+    if(seq!==D.seq)return [];
+    D.partial=false;D.wx=rows;D.wxBy=new Map(rows.map(function(r){return [r.t,r]}));D.year=y;snowDepthAt.k=null;
     return CFG&&CFG.capabilities&&CFG.capabilities.measure?API.power(a,b).catch(function(){return []}):[];
   }).then(function(p){
+    if(seq!==D.seq)return;
     D.fine=new Map();D.pw=new Map(p.map(function(r){return [r.t,r]}));D.err=null;
     var nc=p.filter(function(r){return r.src==='csv'}).length;setState(D.wx.length+' heures de météo'+(D.pw.size?', '+D.pw.size+' mesures de production'+(nc?' (dont '+nc+' de l’export importé)':''):'')+'.');
     if(CFG&&CFG.capabilities&&CFG.capabilities.measure)API.importStatus().then(function(st){var fs=st.files||[];setState($('dstate').textContent+' Import : '+(fs.length?fs.map(function(f){return f.name+' ('+(f.format?(f.format==='5min'?'5 min':f.format)+', '+f.rows+' lignes':'format non reconnu')+')'}).join(', '):(st.exists===false?'dossier import/ absent':'aucun fichier'))+'.')}).catch(function(){});
@@ -926,6 +946,7 @@ function initCalibration(){
   $('obsAdd').addEventListener('click',function(){CAL.obstacles.push({az_from:130,az_to:150,el:10});renderObsList();onCalChange()});
   $('calScale').addEventListener('input',function(){CAL.scale=parseFloat(this.value);$('o-calScale').textContent='×'+CAL.scale.toFixed(2);onCalChange()});
   $('autocal').addEventListener('click',function(){
+    if(D.partial){var b0=this;calState('Chargement de l’année…');loadYear(S.year).then(function(){if(!D.partial)b0.click()});return}
     if(!D.wx||!D.pw.size){calState('Il faut la météo réelle et des mesures de production.');return}
     var inst={lat:DEM.lat0,lon:DEM.lon0,arrays:CFG.arrays,inverterW:CFG.inverterW||0,horizonFn:(D.hzBase||D.hz).fn};
     var btn=$('autocal');btn.disabled=true;calState('Lecture de l’historique fin du capteur…');
@@ -972,7 +993,7 @@ function liveText(){
 function liveTick(){
   if(MODE!=='live')return;
   if(LIVE.follow)goNow();
-  if(Date.now()-LIVE.wxAt>30*60e3){LIVE.wxAt=Date.now();var y=S.year;D.year=null;loadYear(y).then(function(){series=null;chartDirty=true})}
+  if(Date.now()-LIVE.wxAt>30*60e3){LIVE.wxAt=Date.now();if(D.partial||!D.wx)loadRecent();else{D.year=null;loadYear(S.year)}}
   API.powerNow().then(function(p){LIVE.p=(p&&(p.age_s==null||p.age_s<=900))?p:null;liveText();if(!LIVE.p&&p)$('liveState').textContent=$('liveState').textContent;series=null;chartDirty=true})
     .catch(function(){LIVE.p=null;liveText()});
 }
@@ -986,12 +1007,13 @@ function setMode(m){
     var n0=nowLocal();S.year=n0.year;$('year').value=S.year;$('o-year').textContent=S.year;
     playing=false;$('play').setAttribute('aria-pressed','false');$('play').textContent='Lecture';
     LIVE.wxAt=Date.now();
-    loadYear(S.year).then(function(){if(MODE!=='live')return;goNow();liveTick();LIVE.timer=setInterval(liveTick,30000)});
+    goNow();liveTick();LIVE.timer=setInterval(liveTick,30000);
+    if(D.year!==S.year||!D.wx||D.partial)loadRecent().then(function(){if(MODE==='live'&&LIVE.follow)goNow()});
   }else if(m==='reel'){loadYear(S.year)}else{series=null;chartDirty=true}
   $('tag').textContent=(usedReal?(MAP?'Relief et plan IGN':'Relief réel IGN'):'Relief inventé')+(m==='live'?', temps réel':m==='reel'?', météo réelle':', météo simulée');
 }
 function drawAnnual(){
-  var cv=$('chart2');if(!cv||!D.wx||!CFG)return;
+  var cv=$('chart2');if(!cv||!D.wx||!CFG||D.partial)return;
   var inst={lat:DEM.lat0,lon:DEM.lon0,arrays:[{kwc:S.kwc,tilt:S.tilt,az:S.az}],inverterW:CFG.inverterW?CFG.inverterW*S.kwc/Math.max(0.1,CFG.arrays.reduce(function(s,a){return s+a.kwc},0)):0,scale:CAL.scale,horizonFn:D.hz&&D.hz.fn};
   var sum=energySummary(simulateSeries(inst,D.wx)),keys=Object.keys(sum.monthly).sort();
   $('annual-total').textContent=nf(sum.total_kwh,0)+' kWh'+(D.year===new Date().getFullYear()?' à ce jour':'');
@@ -1009,8 +1031,37 @@ function drawAnnual(){
 
 /* ---------- loop ---------- */
 var last=0;
+var sunPathG=null,sunPathKey='';
+function sunVec(doy,min,r){var sp=sunPosition(utcOf(doy,min),DEM.lat0,DEM.lon0);return {el:sp.el,v:new THREE.Vector3(Math.sin(sp.az)*Math.cos(sp.el)*r,Math.sin(sp.el)*r,-Math.cos(sp.az)*Math.cos(sp.el)*r)}}
+function updateSunPath(){
+  var on=$('sunPathOn')&&$('sunPathOn').checked;
+  if(!scene||!DEM||DEM.lat0==null)return;
+  var key=on+'|'+S.year+'|'+S.doy+'|'+DEM.lat0;
+  if(sunPathG){var c=sunVec(S.doy,S.min,19);sunPathG.userData.ball.position.copy(c.v);sunPathG.userData.ball.visible=c.el>=0}
+  if(key===sunPathKey)return;sunPathKey=key;
+  if(sunPathG){scene.remove(sunPathG);sunPathG.traverse(function(o){if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()});sunPathG=null}
+  if(!on)return;
+  sunPathG=new THREE.Group();var r=19;
+  function arc(doy,color,opacity){
+    var pts=[];
+    for(var m=0;m<=1440;m+=10){var q=sunVec(doy,m,r);if(q.el>=0)pts.push(q.v)}
+    if(pts.length<2)return;
+    var l=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:color,transparent:true,opacity:opacity,fog:false}));
+    sunPathG.add(l);
+  }
+  var y=S.year,leap=(y%4===0&&y%100!==0)||y%400===0,off=leap?1:0;
+  arc(172+off,0xe8a33d,0.55);   // solstice d'été
+  arc(80+off,0x9aa7b4,0.5);     // équinoxe
+  arc(355+off,0x6fa3d6,0.6);    // solstice d'hiver
+  arc(S.doy,0xff8a1f,1);        // jour affiché
+  var dots=[];for(var m=0;m<1440;m+=60){var q=sunVec(S.doy,m,r);if(q.el>=0)dots.push(q.v)}
+  var ball=new THREE.Mesh(new THREE.SphereGeometry(0.7,10,8),new THREE.MeshBasicMaterial({color:0xffd34d,fog:false}));sunPathG.add(ball);sunPathG.userData.ball=ball;
+  if(dots.length)sunPathG.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(dots),new THREE.PointsMaterial({color:0xff8a1f,size:0.55,sizeAttenuation:true,fog:false})));
+  scene.add(sunPathG);
+}
 function frame(now){
   requestAnimationFrame(frame);
+  updateSunPath();
   var dt=Math.min(0.05,(now-last)/1000||0);last=now;
   if(playing){S.min+=S.speed*dt;if(S.min>=1440)S.min-=1440;syncTime();placeCursor()}
   var R=calcAny(S.doy,S.min,S.preset,S.tilt,S.az,S.kwc);
@@ -1033,7 +1084,8 @@ function initData(){
   if(CFG.arrays&&CFG.arrays.length&&!initData.done){var a=CFG.arrays[0];S.tilt=a.tilt;S.az=a.az;S.kwc=CFG.arrays.reduce(function(s,x){return s+x.kwc},0);
     ['tilt','az','kwc'].forEach(function(k){$(k).value=S[k];$('o-'+k).textContent=fmts[k](S[k])})}
   initData.done=true;
-  if(new URLSearchParams(location.search).get('mode')==='live'){S.year=nowLocal().year;setMode('live')}else if(new URLSearchParams(location.search).get('mode')==='reel'||CFG.defaultMode==='reel'){S.doy=Math.max(1,Math.floor((Date.now()-Date.UTC(S.year,0,1))/864e5)-1);syncTime();$('d').value=S.doy;$('o-d').textContent=fmtD(S.doy);setMode('reel')}
+  var want=new URLSearchParams(location.search).get('mode')||CFG.defaultMode;
+  if(want==='live'){S.year=nowLocal().year;setMode('live')}else if(want==='reel'){S.doy=Math.max(1,Math.floor((Date.now()-Date.UTC(S.year,0,1))/864e5)-1);syncTime();$('d').value=S.doy;$('o-d').textContent=fmtD(S.doy);setMode('reel')}
 }
 function start(d){
   d=d||{};
@@ -1044,7 +1096,7 @@ function start(d){
   $('presets').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;S.preset=b.dataset.p;setPresetUI();chartDirty=true;save()});
   setPresetUI();
   $('nowBtn').addEventListener('click',function(){goNow();liveTick()});
-  ['t','d'].forEach(function(id){$(id).addEventListener('input',function(){if(MODE==='live'){LIVE.follow=false;$('nowBtn').disabled=false}})});
+  ['t','d'].forEach(function(id){$(id).addEventListener('input',function(){if(MODE==='live'){LIVE.follow=false;$('nowBtn').disabled=false;if(D.partial&&!D.loading&&utcOf(S.doy,0)<recentStart()+10*864e5)loadYear(S.year)}})});
   $('play').addEventListener('click',function(){if(MODE==='live'){LIVE.follow=false;$('nowBtn').disabled=false}});
   $('modes').addEventListener('click',function(e){var b=e.target.closest('button');if(b)setMode(b.dataset.m)});
   $('year').value=S.year;$('o-year').textContent=S.year;
@@ -1070,6 +1122,7 @@ var BOOT=(function(){var t0=Date.now(),el=$('boot'),m=$('boot-m');
   var J=function(u){return fetch(u).then(function(r){if(!r.ok)throw 0;return r.json()}).catch(function(){return null})};
   API.config().catch(function(){return null}).then(function(cfg){
     CFG=cfg;BOOT.step('config','ok');BOOT.step('terrain','on');
+    if(cfg&&(new URLSearchParams(location.search).get('mode')||cfg.defaultMode)==='live'){LIVE.pre=API.weather(cfg.lat,cfg.lon,recentStart(),Date.now());LIVE.pre.catch(function(){})}
     if(!cfg)return Promise.all([J('terrain.json'),J('map.json')]);
     return Promise.all([API.terrain(cfg.lat,cfg.lon).then(function(x){BOOT.step('terrain','ok');BOOT.step('map','on');return x}).catch(function(){BOOT.step('terrain','ok');return null}),API.map(cfg.lat,cfg.lon).then(function(x){BOOT.step('map','ok');return x}).catch(function(){BOOT.step('map','ok');return null}),API.calibration(cfg.lat,cfg.lon).catch(function(){return null})]);
   }).then(function(res){

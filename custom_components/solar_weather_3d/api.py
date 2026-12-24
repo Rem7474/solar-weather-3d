@@ -50,7 +50,7 @@ class ConfigView(_Base):
     async def get(self, request):
         d = self.d
         return self.json({"lat": float(d[CONF_LAT]), "lon": float(d[CONF_LON]), "arrays": d.get(CONF_ARRAYS, []),
-                          "inverterW": float(d.get(CONF_INVERTER_W) or 0) or None, "defaultMode": "reel",
+                          "inverterW": float(d.get(CONF_INVERTER_W) or 0) or None, "defaultMode": "live" if d.get(CONF_POWER_ENTITIES) else "reel",
                           "capabilities": {"measure": bool(d.get(CONF_POWER_ENTITIES)), "editLocation": False, "geocode": False}})
 
 

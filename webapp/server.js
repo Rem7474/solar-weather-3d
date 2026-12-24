@@ -155,7 +155,7 @@ export const server = http.createServer(async (req, res) => {
       const lat = num(q.get('lat'), DEF.lat), lon = num(q.get('lon'), DEF.lon);
       if (ep === 'config') {
         const hasPower = !!((env.HA_URL && env.HA_TOKEN) || env.POWER_CSV);
-        return send(res, 200, { lat, lon, arrays: ARRAYS, inverterW: num(env.INVERTER_W, 0) || null, defaultMode: 'reel', capabilities: { measure: hasPower, editLocation: true, geocode: true } });
+        return send(res, 200, { lat, lon, arrays: ARRAYS, inverterW: num(env.INVERTER_W, 0) || null, defaultMode: env.HA_URL && env.HA_POWER_ENTITIES ? 'live' : 'reel', capabilities: { measure: hasPower, editLocation: true, geocode: true } });
       }
       if (ep === 'terrain' || ep === 'map') {
         const t = ensureTerrain(lat, lon);
