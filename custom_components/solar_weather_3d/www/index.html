@@ -519,8 +519,8 @@ function rebuildRoof(t){
 function buildScene(){
   scene=new THREE.Scene();
   scene.background=new THREE.Color(0x86bde8);
-  scene.fog=new THREE.Fog(0x86bde8,250,7000);
-  camera=new THREE.PerspectiveCamera(45,1,0.5,12000);
+  scene.fog=new THREE.Fog(0x86bde8,1500,60000);
+  camera=new THREE.PerspectiveCamera(45,1,1,80000);
   cam.target=new THREE.Vector3(0,3.2,0);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;

@@ -57,7 +57,22 @@ def elevations(points, workers=1):
     return out
 
 
-def build_terrain(lat0, lon0, r0=3.0, g=1.08, nr=99, na=120):
+# 121 anneaux géométriques : le relief va jusqu'à ~31 km (crêtes qui masquent le soleil bas)
+NR = 121
+# abaissement apparent du relief lointain : courbure de la Terre, atténuée par la réfraction
+DROP = (1 - 0.13) / (2 * 6371000.0)
+
+
+def is_current(path):
+    """Vrai si le relief en cache couvre la portée actuelle."""
+    try:
+        with open(path) as f:
+            return json.load(f)["nr"] >= NR
+    except Exception:
+        return False
+
+
+def build_terrain(lat0, lon0, r0=3.0, g=1.08, nr=NR, na=120):
     z0 = elevations([(lat0, lon0)])[0]
     pts = []
     for i in range(nr):
@@ -68,9 +83,10 @@ def build_terrain(lat0, lon0, r0=3.0, g=1.08, nr=99, na=120):
     z = elevations(pts)
     last = z0
     h = []
-    for v in z:
+    for k, v in enumerate(z):
         last = last if v is None else v
-        h.append(round((last - z0) * 10))
+        r = r0 * g ** (k // na)
+        h.append(round((last - z0 - DROP * r * r) * 10))
     return {"lat0": lat0, "lon0": lon0, "r0": r0, "g": g, "nr": nr, "na": na, "z0": z0, "h": h}
 
 
@@ -253,7 +269,7 @@ def build_map(lat0, lon0, half=2560, raw=None):
 def generate(lat, lon, out_dir, force=False):
     os.makedirs(out_dir, exist_ok=True)
     tp, mp = os.path.join(out_dir, "terrain.json"), os.path.join(out_dir, "map.json")
-    if force or not os.path.exists(tp):
+    if force or not is_current(tp):
         json.dump(build_terrain(lat, lon), open(tp, "w"), separators=(",", ":"))
     if force or not os.path.exists(mp):
         json.dump(build_map(lat, lon), open(mp, "w"), separators=(",", ":"))

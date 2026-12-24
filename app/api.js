@@ -32,7 +32,7 @@ export function createApi(base = 'api/', opts = {}) {
   }
   return {
     config: () => get('config'),
-    terrain: (lat, lon) => get('terrain', { lat, lon }),
+    terrain: (lat, lon) => get('terrain', { lat, lon, v: 2 }),
     map: (lat, lon) => get('map', { lat, lon }),
     weather: (lat, lon, start, end) => get('weather', { lat, lon, start, end }),
     power: (start, end) => get('power', { start, end }),

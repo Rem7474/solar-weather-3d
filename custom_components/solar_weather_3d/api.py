@@ -87,7 +87,8 @@ class TerrainView(_Base):
             return self.json({"error": "inconnu"}, 404)
         lat, lon = self.point()
         path = os.path.join(self.dir, f"{kind}.json")
-        if not os.path.exists(path) or not os.path.exists(os.path.join(self.dir, "meta.json")) or self._stale(lat, lon):
+        if not os.path.exists(path) or not os.path.exists(os.path.join(self.dir, "meta.json")) or self._stale(lat, lon) \
+                or not await self.hass.async_add_executor_job(terrain_gen.is_current, os.path.join(self.dir, "terrain.json")):
             if TerrainView._job is None or TerrainView._job.done():
                 TerrainView._job = self.hass.async_create_task(self._build(lat, lon))
             if TerrainView._job.done() and TerrainView._job.exception():

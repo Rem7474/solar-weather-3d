@@ -23,9 +23,13 @@ const send = (res, code, body, type = 'application/json', cache = 'no-store') =>
 
 // --- relief / plan : génération par terrain/generate.py, une tâche par lieu ---
 const jobs = new Map();
+// un relief mis en cache avec une portée plus courte est régénéré (voir NR dans terrain/generate.py)
+function terrainCurrent(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')).nr >= 121; } catch { return false; }
+}
 function ensureTerrain(lat, lon) {
   const dir = path.join(DATA, key(lat, lon));
-  if (fs.existsSync(path.join(dir, 'terrain.json')) && fs.existsSync(path.join(dir, 'map.json'))) return { dir, ready: true };
+  if (terrainCurrent(path.join(dir, 'terrain.json')) && fs.existsSync(path.join(dir, 'map.json'))) return { dir, ready: true };
   if (!jobs.has(dir)) {
     const p = spawn(env.PYTHON || 'python3', ['-I', path.join(ROOT, 'terrain', 'generate.py'), '--lat', String(lat), '--lon', String(lon), '--out', dir], { stdio: 'inherit' });
     jobs.set(dir, { p, error: null });
