@@ -57,12 +57,12 @@ async function getJson(url, { fetchFn = fetch, retries = 3, sleep = ms => new Pr
 
 /** Découpe [startMs, endMs] en mois civils UTC → [{key, start, end}]. */
 export function monthChunks(startMs, endMs) {
-  const out = [], s = new Date(startMs);
+  const out = [], s = new Date(startMs); // chaque mois est entier : c'est ce qui est mis en cache
   let y = s.getUTCFullYear(), m = s.getUTCMonth();
   for (;;) {
     const a = Date.UTC(y, m, 1), b = Date.UTC(y, m + 1, 0);
     if (a > endMs) break;
-    out.push({ key: `${y}-${String(m + 1).padStart(2, '0')}`, start: Math.max(a, Date.UTC(s.getUTCFullYear(), s.getUTCMonth(), s.getUTCDate())), end: b });
+    out.push({ key: `${y}-${String(m + 1).padStart(2, '0')}`, start: a, end: b });
     m++; if (m > 11) { m = 0; y++; }
   }
   return out;
@@ -75,7 +75,7 @@ export function monthChunks(startMs, endMs) {
 export async function getWeather({ lat, lon, startMs, endMs, cache = memoryCache(), fetchFn = fetch, now = Date.now(), ttlMs = 3 * HOUR, sleep }) {
   const rows = [];
   for (const c of monthChunks(startMs, endMs)) {
-    const key = `om:${lat.toFixed(3)},${lon.toFixed(3)}:${c.key}`;
+    const key = `om2:${lat.toFixed(3)},${lon.toFixed(3)}:${c.key}`;
     const done = c.end < now - 7 * 24 * HOUR;
     const hit = cache.get(key);
     let data = hit && (done || now - hit.at < ttlMs) ? hit.rows : null;

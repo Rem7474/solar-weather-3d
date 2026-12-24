@@ -155,7 +155,7 @@ class PowerView(_Base):
         imported, _pts = await self.hass.async_add_executor_job(load_dir_full, os.path.join(self.dir, "import"))
         ref = [{"t": o["t"], "p_w": o["p_w"]} for o in by.values() if "p_w" in o]
         if imported and ref:  # l'heure du fichier (locale, sans fuseau) est recalée mois par mois sur les statistiques de HA
-            imported, shifts = align_to_reference(imported, ref)
+            imported, shifts = await self.hass.async_add_executor_job(align_to_reference, imported, ref)
             self.hass.data.setdefault(DOMAIN, {})["_csv_shifts"] = shifts
             if shifts:
                 _LOGGER.info("Export APsystems : heure recalée %s", shifts)
@@ -214,7 +214,7 @@ class PowerFineView(_Base):
         csv = None
         if pts:  # export à 5 min déposé dans import/ : toute la période qu'il couvre, intervalle vérifié
             shifts = (self.hass.data.get(DOMAIN) or {}).get("_csv_shifts") or {}
-            csv = fine_from_points(shift_points(pts, shifts), step)
+            csv = await self.hass.async_add_executor_job(lambda: fine_from_points(shift_points(pts, shifts), step))
             a, b = float(q.get("start", 0)), float(q.get("end", now.timestamp() * 1000))
             csv["rows"] = [r for r in csv["rows"] if a <= r["t"] < b]
         if not pw:
@@ -243,9 +243,15 @@ class PowerFineView(_Base):
                 series[e] = sorted(pts, key=lambda p: p[0])
             return series
 
-        series = await get_instance(self.hass).async_add_executor_job(load)
+        try:
+            series = await get_instance(self.hass).async_add_executor_job(load)
+        except Exception:  # l'export reste utilisable si l'historique HA échoue
+            if not csv:
+                raise
+            _LOGGER.warning("Historique du capteur illisible", exc_info=True)
+            return self.json(csv)
         s0 = -(-int(start) // step) * step
-        rec = bin_power(series, s0, int(end), step)
+        rec = await self.hass.async_add_executor_job(bin_power, series, s0, int(end), step)
         if csv:  # l'historique HA complète ce que l'export ne couvre pas (aujourd'hui notamment)
             seen = {r["t"] for r in csv["rows"]}
             rec["rows"] = sorted(csv["rows"] + [r for r in rec["rows"] if r["t"] not in seen], key=lambda r: r["t"])

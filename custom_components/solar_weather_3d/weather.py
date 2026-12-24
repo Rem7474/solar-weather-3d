@@ -39,22 +39,34 @@ def month_chunks(start_ms: int, end_ms: int):
         b = (datetime(y + (m == 12), m % 12 + 1, 1, tzinfo=timezone.utc) - timedelta(days=1))
         if a.timestamp() * 1000 > end_ms:
             return
-        yield f"{y}-{m:02d}", max(a, datetime(s.year, s.month, s.day, tzinfo=timezone.utc)), b
+        yield f"{y}-{m:02d}", a, b
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+
+
+def _read(path: str):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _write(path: str, data: dict) -> None:
+    with open(path, "w") as f:
+        json.dump(data, f)
 
 
 async def get_weather(session, cache_dir: str, lat: float, lon: float, start_ms: int, end_ms: int, now: float | None = None):
     """Mois terminés (> 7 j) conservés sans limite ; mois courant 3 h. Sur 429 : cache périmé, sinon RateLimited."""
     now = now or time.time()
-    os.makedirs(cache_dir, exist_ok=True)
+    await asyncio.to_thread(os.makedirs, cache_dir, exist_ok=True)  # pas d'accès disque dans la boucle de HA
     rows: list[dict] = []
     for key, a, b in month_chunks(start_ms, end_ms):
-        path = os.path.join(cache_dir, f"om_{lat:.3f}_{lon:.3f}_{key}.json")
+        path = os.path.join(cache_dir, f"om2_{lat:.3f}_{lon:.3f}_{key}.json")
         done = b.timestamp() < now - 7 * 86400
         data = None
-        hit = None
-        if os.path.exists(path):
-            hit = json.load(open(path))
+        hit = await asyncio.to_thread(_read, path)
+        if hit is not None:
             if done or now - hit["at"] < 3 * HOUR:
                 data = hit["rows"]
         if data is None:
@@ -76,7 +88,7 @@ async def get_weather(session, cache_dir: str, lat: float, lon: float, start_ms:
                             continue
                         r.raise_for_status()
                         data = from_open_meteo(await r.json())
-                        json.dump({"at": now, "rows": data}, open(path, "w"))
+                        await asyncio.to_thread(_write, path, {"at": now, "rows": data})
                         break
             except RateLimited:
                 if hit is None:

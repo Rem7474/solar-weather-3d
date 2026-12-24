@@ -834,8 +834,12 @@ function fetchFine(){
   // un jour passé est lu une fois ; le jour en cours est relu toutes les 5 min
   if(D.fine.has(k)&&!(old&&end>now&&now-old.at>300e3))return;
   if(old)old.at=now;else D.fine.set(k,null);
-  var store=D.fine;
+  var store=D.fine,busy=$('alert');
+  if(!old)busy.textContent='Chargement du détail à 5 min…';
   API.powerFine(k,end,300).catch(function(){return null}).then(function(F){
+    if(/détail/.test(busy.textContent))busy.textContent='';
+    // échec : nouvel essai dans 30 s plutôt que de rester en moyennes horaires
+    if(!F){setTimeout(function(){if(!old&&store.get(k)===null){store.delete(k);series=null;chartDirty=true}},30000);return}
     var m=new Map();((F&&F.rows)||[]).forEach(function(r){m.set(r.t,r.p_w)});m.at=now;
     if(!m.size&&old)return;
     store.set(k,m);if(m.size&&store===D.fine){series=null;chartDirty=true}
@@ -910,8 +914,7 @@ function loadRecent(){
     D.wx=rows;D.wxBy=new Map(rows.map(function(r){return [r.t,r]}));D.year=y;D.partial=true;D.err=null;snowDepthAt.k=null;
     setState('');series=null;chartDirty=true;var btn=$('autocal');if(btn)btn.disabled=false;
     if(!(CFG&&CFG.capabilities&&CFG.capabilities.measure))return;
-    var n=nowLocal();
-    return API.power(utcOf(n.doy,0),b).then(function(p){
+    return API.power(a,b).then(function(p){
       if(seq!==D.seq)return;
       D.fine=new Map();D.pw=new Map(p.map(function(r){return [r.t,r]}));series=null;chartDirty=true;
     }).catch(function(){});
@@ -1158,7 +1161,7 @@ function start(d){
   $('presets').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;S.preset=b.dataset.p;setPresetUI();chartDirty=true;save()});
   setPresetUI();
   $('nowBtn').addEventListener('click',function(){goNow();liveTick()});
-  ['t','d'].forEach(function(id){$(id).addEventListener('input',function(){if(MODE==='live'){LIVE.follow=false;$('nowBtn').disabled=false;if(D.partial&&!D.loading&&utcOf(S.doy,0)<recentStart()+10*864e5)loadYear(S.year)}})});
+  ['t','d'].forEach(function(id){$(id).addEventListener('input',function(){if(MODE==='live'){LIVE.follow=false;$('nowBtn').disabled=false;if(D.partial&&!D.loading&&utcOf(S.doy,0)<recentStart())loadYear(S.year)}})});
   $('play').addEventListener('click',function(){if(MODE==='live'){LIVE.follow=false;$('nowBtn').disabled=false}});
   $('modes').addEventListener('click',function(e){var b=e.target.closest('button');if(b)setMode(b.dataset.m)});
   $('liveBtn').addEventListener('click',function(){setMode(MODE==='live'?'reel':'live')});

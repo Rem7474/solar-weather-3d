@@ -110,7 +110,19 @@ def fine_from_points(points: list, step: int = 300_000) -> dict:
     return bin_power({"fichier": points}, points[0][0] // step * step, -(-points[-1][0] // step) * step + step, step)
 
 
+_CACHE: dict = {}
+
+
 def load_dir_full(folder: str) -> tuple[list[dict], list]:
+    """Comme _load_dir_full, relu seulement quand un fichier change."""
+    key = tuple((p, os.path.getmtime(p), os.path.getsize(p)) for p in sorted(glob.glob(os.path.join(folder, "*.csv"))))
+    hit = _CACHE.get(folder)
+    if hit is None or hit[0] != key:
+        _CACHE[folder] = hit = (key, _load_dir_full(folder))
+    return hit[1]
+
+
+def _load_dir_full(folder: str) -> tuple[list[dict], list]:
     """(lignes horaires, points bruts à 5 min) de tous les *.csv reconnus ; doublon : le dernier fichier gagne."""
     by: dict[int, dict] = {}
     pts: dict[int, list] = {}
