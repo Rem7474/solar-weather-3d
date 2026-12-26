@@ -122,7 +122,6 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent);touch-action:pa
 .note{margin:0;font-size:12.5px;color:var(--muted)}
 #alert:empty{display:none}
 #liveblock{display:flex;justify-content:space-between;align-items:center;gap:8px}
-#nowBtn:disabled{display:none}
 .tabs{display:flex;border-bottom:1px solid var(--line)}
 .tabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--muted);padding:9px 4px}
 .tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
@@ -166,7 +165,6 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent);touch-action:pa
     <div class="legend"><span><i></i><b id="lg-act" style="font-weight:400">Simulé, météo choisie</b></span><span id="lg-meas" style="display:none"><i style="border-color:var(--ink)"></i>Mesurée</span><span><i class="dash"></i>Ciel clair</span></div>
     <div id="liveblock" style="display:none">
       <p class="note" id="liveState">Production lue en direct.</p>
-      <button type="button" id="nowBtn">Maintenant</button>
     </div>
   </div>
   <div id="more">
@@ -252,7 +250,7 @@ var hot=window.claude&&window.claude.hot;
 
 /* ---------- state ---------- */
 var defaults={preset:'eclaircies',min:690,doy:354,tilt:45,az:143.75,kwc:1.6,speed:30,year:new Date().getFullYear()};
-var LIVE={follow:true,timer:null,p:null,wxAt:0},CAL={obstacles:[],scale:1},obsGroup=null,MODE='sim',API=null,CFG=null,D={seq:0,partial:false,at:0,wx:null,wxBy:new Map(),pw:new Map(),fine:new Map(),hz:null,year:null,loading:false,err:null};
+var LIVE={timer:null,p:null,wxAt:0},CAL={obstacles:[],scale:1},obsGroup=null,MODE='sim',API=null,CFG=null,D={seq:0,partial:false,at:0,wx:null,wxBy:new Map(),pw:new Map(),fine:new Map(),hz:null,year:null,loading:false,err:null};
 var S=Object.assign({},defaults);
 var playing=false;
 
@@ -1025,7 +1023,7 @@ function nowLocal(){
 }
 function goNow(){
   var n=nowLocal();S.year=n.year;S.doy=n.doy;S.min=n.min;syncTime();$('d').value=S.doy;$('o-d').textContent=fmtD(S.doy);
-  chartDirty=true;LIVE.follow=true;$('nowBtn').disabled=true;
+  chartDirty=true;
 }
 function liveText(){
   var p=LIVE.p,el=$('liveState');
@@ -1035,11 +1033,13 @@ function liveText(){
 }
 function liveTick(){
   if(MODE!=='live')return;
-  if(LIVE.follow)goNow();
+  goNow();
   if(Date.now()-LIVE.wxAt>30*60e3){LIVE.wxAt=Date.now();if(D.partial||!D.wx)loadRecent();else{D.year=null;loadYear(S.year)}}
   API.powerNow().then(function(p){LIVE.p=(p&&(p.age_s==null||p.age_s<=900))?p:null;liveText();if(!LIVE.p&&p)$('liveState').textContent=$('liveState').textContent;series=null;chartDirty=true})
     .catch(function(){LIVE.p=null;liveText()});
 }
+/* le direct suit l'horloge : toute autre date ou heure revient à « Mes données » (le bouton Direct ramène à maintenant) */
+function leaveLive(){if(MODE==='live')setMode('reel')}
 function liveStop(){if(LIVE.timer){clearInterval(LIVE.timer);LIVE.timer=null}LIVE.p=null}
 function setMode(m){
   MODE=m;Array.prototype.forEach.call($('modes').children,function(b){b.setAttribute('aria-checked',String(b.dataset.m===(m==='sim'?'sim':'reel')))});
@@ -1052,7 +1052,7 @@ function setMode(m){
     playing=false;$('play').setAttribute('aria-pressed','false');$('play').textContent='Lecture';
     LIVE.wxAt=Date.now();
     goNow();liveTick();LIVE.timer=setInterval(liveTick,30000);
-    if(D.year!==S.year||!D.wx||D.partial)loadRecent().then(function(){if(MODE==='live'&&LIVE.follow)goNow()});
+    if(D.year!==S.year||!D.wx||D.partial)loadRecent().then(function(){if(MODE==='live')goNow()});
   }else if(m==='reel'){loadYear(S.year)}else{series=null;chartDirty=true}
   $('tag').textContent=(usedReal?(MAP?'Relief et plan IGN':'Relief réel IGN'):'Relief inventé')+(m==='live'?', temps réel':m==='reel'?', météo réelle':', météo simulée');
 }
@@ -1075,17 +1075,17 @@ function drawAnnual(){
 
 /* ---------- loop ---------- */
 var last=0;
-var sunPathG=null,sunPathKey='';
+var sunPathG=null,sunPathKey='',SUN_R=12;
 function sunVec(doy,min,r){var sp=sunPosition(utcOf(doy,min),DEM.lat0,DEM.lon0);return {el:sp.el,v:new THREE.Vector3(Math.sin(sp.az)*Math.cos(sp.el)*r,Math.sin(sp.el)*r,-Math.cos(sp.az)*Math.cos(sp.el)*r)}}
 function updateSunPath(){
   var on=$('sunPathOn')&&$('sunPathOn').checked;
   if(!scene||!DEM||DEM.lat0==null)return;
   var key=on+'|'+S.year+'|'+S.doy+'|'+DEM.lat0;
-  if(sunPathG){var c=sunVec(S.doy,S.min,19);sunPathG.userData.ball.position.copy(c.v);sunPathG.userData.ball.visible=c.el>=0}
+  if(sunPathG){var c=sunVec(S.doy,S.min,SUN_R);sunPathG.userData.ball.position.copy(c.v);sunPathG.userData.ball.visible=c.el>=0}
   if(key===sunPathKey)return;sunPathKey=key;
   if(sunPathG){scene.remove(sunPathG);sunPathG.traverse(function(o){if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()});sunPathG=null}
   if(!on)return;
-  sunPathG=new THREE.Group();var r=19;
+  sunPathG=new THREE.Group();var r=SUN_R;
   function arc(doy,color,opacity){
     var pts=[];
     for(var m=0;m<=1440;m+=10){var q=sunVec(doy,m,r);if(q.el>=0)pts.push(q.v)}
@@ -1099,8 +1099,8 @@ function updateSunPath(){
   arc(355+off,0x6fa3d6,0.6);    // solstice d'hiver
   arc(S.doy,0xff8a1f,1);        // jour affiché
   var dots=[];for(var m=0;m<1440;m+=60){var q=sunVec(S.doy,m,r);if(q.el>=0)dots.push(q.v)}
-  var ball=new THREE.Mesh(new THREE.SphereGeometry(0.7,10,8),new THREE.MeshBasicMaterial({color:0xffd34d,fog:false}));sunPathG.add(ball);sunPathG.userData.ball=ball;
-  if(dots.length)sunPathG.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(dots),new THREE.PointsMaterial({color:0xff8a1f,size:0.55,sizeAttenuation:true,fog:false})));
+  var ball=new THREE.Mesh(new THREE.SphereGeometry(0.5,10,8),new THREE.MeshBasicMaterial({color:0xffd34d,fog:false}));sunPathG.add(ball);sunPathG.userData.ball=ball;
+  if(dots.length)sunPathG.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(dots),new THREE.PointsMaterial({color:0xff8a1f,size:0.4,sizeAttenuation:true,fog:false})));
   scene.add(sunPathG);
 }
 function frame(now){
@@ -1160,9 +1160,8 @@ function start(d){
   $('speed').addEventListener('change',function(){S.speed=parseFloat(this.value);save()});
   $('presets').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;S.preset=b.dataset.p;setPresetUI();chartDirty=true;save()});
   setPresetUI();
-  $('nowBtn').addEventListener('click',function(){goNow();liveTick()});
-  ['t','d'].forEach(function(id){$(id).addEventListener('input',function(){if(MODE==='live'){LIVE.follow=false;$('nowBtn').disabled=false;if(D.partial&&!D.loading&&utcOf(S.doy,0)<recentStart())loadYear(S.year)}})});
-  $('play').addEventListener('click',function(){if(MODE==='live'){LIVE.follow=false;$('nowBtn').disabled=false}});
+  ['t','d'].forEach(function(id){$(id).addEventListener('input',leaveLive)});
+  $('play').addEventListener('click',leaveLive);
   $('modes').addEventListener('click',function(e){var b=e.target.closest('button');if(b)setMode(b.dataset.m)});
   $('liveBtn').addEventListener('click',function(){setMode(MODE==='live'?'reel':'live')});
   wirePanel();
