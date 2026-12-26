@@ -15,6 +15,10 @@ class T(unittest.TestCase):
     def test_nan(self):
         self.assertEqual(c.clean_calibration({"scale": float("nan")})["scale"], 1.0)
 
+    def test_carte(self):
+        r = c.clean_calibration({"map": {"kb": 9, "kd": "x", "cells": {"3_2": 0.5, "a": 1, "4_1": 7}}})
+        self.assertEqual(r["map"], {"kb": 2.0, "kd": 1.0, "cells": {"3_2": 0.5, "4_1": 2.0}})
+
 
 if __name__ == "__main__":
     unittest.main()

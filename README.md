@@ -12,7 +12,7 @@ Deux enveloppes, un seul cœur (`core/`) :
 | Intégration Home Assistant (HACS) + panneau | `custom_components/solar_weather_3d/` | Mode Mesure via les statistiques du recorder, sans jeton |
 | Web app (Docker) | `webapp/` | Mode Projet pour n'importe quelle adresse en France ; Mesure via CSV ou API Home Assistant |
 
-Obstacles et facteur de production : l'interface permet de saisir des obstacles (secteur d'azimut et hauteur), de lancer une auto-calibration sur les mesures, puis d'enregistrer le résultat pour les simulations suivantes (voir `docs/etalonnage.md`).
+Obstacles et facteur de production : l'interface permet de saisir des obstacles (secteur d'azimut et hauteur), de calibrer le modèle sur les mesures (écart par mois affiché avant enregistrement), puis de garder le résultat pour les simulations suivantes (voir `docs/etalonnage.md`).
 
 Relief et plan (France) : IGN RGE ALTI et BD TOPO, générés au premier affichage puis mis en cache. Hors de France : mode Projet sans relief ni plan (horizon plat).
 

@@ -121,6 +121,7 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent);touch-action:pa
 .legend i.dash{border-top:2px dashed var(--muted)}
 .note{margin:0;font-size:12.5px;color:var(--muted)}
 #alert:empty{display:none}
+.report{width:100%;border-collapse:collapse;font-size:12.5px}.report td,.report th{text-align:right;padding:3px 0;border-bottom:1px solid var(--line)}.report th{color:var(--muted);font-weight:500}.report td:first-child,.report th:first-child{text-align:left}
 #liveblock{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .tabs{display:flex;border-bottom:1px solid var(--line)}
 .tabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--muted);padding:9px 4px}
@@ -219,8 +220,9 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent);touch-action:pa
     <h2 class="group-title">Obstacles et calibration</h2>
     <p class="note">Secteurs d’azimut (0° = nord, 90° = est) où l’horizon est relevé. Ils s’ajoutent au relief et aux bâtiments IGN.</p>
     <div id="obsList" style="display:flex;flex-direction:column;gap:6px;margin:8px 0"></div>
-    <div class="play" style="flex-wrap:wrap"><button type="button" id="obsAdd">Ajouter un obstacle</button><button type="button" id="autocal" disabled>Calibrer automatiquement</button></div>
-    <div class="ctl" style="margin-top:8px"><label for="calScale">Facteur de production <output id="o-calScale"></output></label><input id="calScale" type="range" min="0.5" max="1.8" step="0.01" value="1"></div>
+    <div class="play" style="flex-wrap:wrap"><button type="button" id="obsAdd">Ajouter un obstacle</button><button type="button" id="autocal" disabled>Calibrer sur mes mesures</button><button type="button" id="calReset">Retirer la calibration</button></div>
+    <div id="calReport" style="margin-top:8px"></div>
+    <div class="ctl" style="margin-top:8px"><label for="calScale">Ajustement manuel <output id="o-calScale"></output></label><input id="calScale" type="range" min="0.5" max="1.8" step="0.01" value="1"></div>
     <div class="play" style="margin-top:6px"><button type="button" id="calSave">Enregistrer</button></div>
     <p class="note" id="calState" style="margin-top:6px"></p>
   </div>
@@ -232,10 +234,10 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent);touch-action:pa
 
 <script src="vendor/three.min.js"></script>
 <script type="module">
-import {sunPosition,clearSky,planeOfArray,horizonFactor,arrayPower,cellTemp} from './core/solar.js';
+import {sunPosition,clearSky,planeOfArray,planeParts,horizonFactor,arrayPower,cellTemp} from './core/solar.js';
 import {buildHorizon as buildCoreHorizon} from './core/horizon.js';
 import {cleanCalibration} from './core/obstacles.js';
-import {autoCalibrate} from './core/autocal.js';
+import {fitSunMap,applyMap} from './core/sunmap.js';
 import {energySummary,simulateSeries} from './core/project.js';
 import {createApi,localToUtc} from './api.js';
 (function(){
@@ -346,7 +348,9 @@ function snowDepthAt(utc){
 }
 function pvPower(sp,w,tilt,az,kwc,hzF){
   var poa=planeOfArray(w,sp,tilt,az,{albedo:snowDepthAt.v>1?0.6:0.2,shade:hzF});
-  var dc=arrayPower(poa,kwc,cellTemp(w.temp==null?10:w.temp,poa))*CAL.scale;
+  var dc=arrayPower(poa,kwc,cellTemp(w.temp==null?10:w.temp,poa));
+  if(CAL.map&&poa>0){var pp=planeParts(w,sp,tilt,az,{albedo:snowDepthAt.v>1?0.6:0.2,shade:hzF}),t=pp.beam+pp.diffuse;dc=applyMap(CAL.map,dc*pp.beam/t,dc*pp.diffuse/t,sp)}
+  dc*=CAL.scale;
   var cap=CFG&&CFG.inverterW?CFG.inverterW*kwc/Math.max(0.1,CFG.arrays.reduce(function(s,a){return s+a.kwc},0)):Infinity;
   return {poa:poa,P:Math.min(dc,cap)/1000};
 }
@@ -979,38 +983,44 @@ function renderObsList(){
     row.appendChild(del);box.appendChild(row);
   });
 }
+function showReport(r){
+  var box=$('calReport'),mois=['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
+  box.textContent='';
+  var t=document.createElement('table');t.className='report';
+  function row(cells,tag){var tr=document.createElement('tr');cells.forEach(function(c){var td=document.createElement(tag||'td');td.textContent=c;tr.appendChild(td)});t.appendChild(tr)}
+  row(['kWh','Mesuré','Sans calage','Avec calage'],'th');
+  r.monthly.forEach(function(m){row([mois[+m.month.slice(5)-1],nf(m.measured,0),nf(m.before,0),nf(m.after,0)])});
+  box.appendChild(t);
+  var p=document.createElement('p');p.className='note';p.textContent='Écart moyen par jour : '+nf(r.error.before,2)+' kWh sans calage, '+nf(r.error.after,2)+' kWh avec.';box.appendChild(p);
+}
 function syncCalUI(){$('calScale').value=CAL.scale;$('o-calScale').textContent='×'+CAL.scale.toFixed(2);renderObsList()}
 function initCalibration(){
   if(!CFG||!usedReal||initCalibration.done)return;
   initCalibration.done=true;
   $('calblock').style.display='';syncCalUI();
+  if(!CAL.map&&(CAL.scale!==1||CAL.obstacles.some(function(o){return o.label==='auto'})))calState('Calibration d’une ancienne méthode : relance-la puis enregistre.');
   $('obsAdd').addEventListener('click',function(){CAL.obstacles.push({az_from:130,az_to:150,el:10});renderObsList();onCalChange()});
   $('calScale').addEventListener('input',function(){CAL.scale=parseFloat(this.value);$('o-calScale').textContent='×'+CAL.scale.toFixed(2);onCalChange()});
   $('autocal').addEventListener('click',function(){
     if(D.partial){var b0=this;calState('Chargement de l’année…');loadYear(S.year).then(function(){if(!D.partial)b0.click()});return}
     if(!D.wx||!D.pw.size){calState('Il faut la météo réelle et des mesures de production.');return}
-    var inst={lat:DEM.lat0,lon:DEM.lon0,arrays:CFG.arrays,inverterW:CFG.inverterW||0,horizonFn:(D.hzBase||D.hz).fn};
-    var btn=$('autocal');btn.disabled=true;calState('Lecture de l’historique fin du capteur…');
-    // mesures fines (historique brut, intervalle vérifié) sur les derniers jours conservés par HA ; le reste en moyennes horaires
-    API.powerFine(Date.UTC(S.year,0,1),Math.min(Date.now(),Date.UTC(S.year+1,0,1)),300).catch(function(){return null}).then(function(F){
-      var measured=Array.from(D.pw.values()),note='';
-      if(F&&F.rows&&F.rows.length){
-        var fineH=new Set(F.rows.map(function(r){return Math.floor(r.t/HR)*HR}));
-        measured=measured.filter(function(m){return !fineH.has(m.t)}).concat(F.rows);
-        var iv=Object.keys(F.intervals).map(function(k){return F.intervals[k]}).filter(Boolean).sort(function(x,y){return x-y});
-        note=' Historique fin : '+F.rows.length+' points à 5 min ('+fineH.size+' h)'+(iv.length?', intervalle médian du capteur '+iv[Math.floor(iv.length/2)]+' s':'')+(F.dropped?', '+F.dropped+' intervalles trop espacés ignorés':'')+'.';
-      }else note=' (historique fin indisponible : moyennes horaires seulement)';
-      var r=autoCalibrate({install:inst,measured:measured,weather:D.wx});
+    var btn=this;btn.disabled=true;calState('Calcul en cours…');
+    setTimeout(function(){
+      // la nouvelle calibration remplace l'ancienne : obstacles « auto » et facteur compris
+      CAL.obstacles=CAL.obstacles.filter(function(o){return o.label!=='auto'});CAL.scale=1;delete CAL.map;rebuildHorizon();
+      var inst={lat:DEM.lat0,lon:DEM.lon0,arrays:CFG.arrays,inverterW:CFG.inverterW||0,horizonFn:D.hz.fn};
+      var r=fitSunMap({install:inst,measured:Array.from(D.pw.values()),weather:D.wx});
       btn.disabled=false;
-      if(r.reason||!r.scale){CAL.obstacles=CAL.obstacles.filter(function(o){return o.label!=='auto'});syncCalUI();onCalChange();note+=' Les anciens obstacles « auto » sont retirés (pense à enregistrer).';calState((r.reason?r.reason.charAt(0).toUpperCase()+r.reason.slice(1):'Calibration impossible')+' ('+(r.hours||0)+' h analysées).'+note);return}
-      CAL.scale=Math.round(r.scale*100)/100;
-      CAL.obstacles=CAL.obstacles.filter(function(o){return o.label!=='auto'}).concat(r.obstacles.map(function(o){return {az_from:o.az_from,az_to:o.az_to,el:o.el,label:'auto',factor:o.factor,hours:o.hours}}));
+      if(!r.reason)CAL.map=r.map;
       syncCalUI();onCalChange();
-      calState(r.hours+' heures de ciel clair analysées, '+r.shaded+' ombrées : facteur ×'+CAL.scale.toFixed(2)+', '+r.obstacles.length+' obstacle(s).'+note+' Vérifie puis enregistre.');
-    });
+      if(r.reason){calState(r.reason.charAt(0).toUpperCase()+r.reason.slice(1)+' ('+r.hours+' h). Aucune calibration appliquée.');return}
+      showReport(r);
+      calState('Calibration calculée sur '+r.hours+' heures. Vérifie puis enregistre.');
+    },30);
   });
+  $('calReset').addEventListener('click',function(){CAL.obstacles=CAL.obstacles.filter(function(o){return o.label!=='auto'});CAL.scale=1;delete CAL.map;syncCalUI();onCalChange();$('calReport').textContent='';calState('Calibration retirée. Enregistre pour la conserver ainsi.')});
   $('calSave').addEventListener('click',function(){
-    var data=cleanCalibration({obstacles:CAL.obstacles,scale:CAL.scale,calibrated_at:new Date().toISOString()});
+    var data=cleanCalibration({obstacles:CAL.obstacles,scale:CAL.scale,map:CAL.map,calibrated_at:new Date().toISOString()});
     calState('Enregistrement…');
     API.saveCalibration(DEM.lat0,DEM.lon0,data).then(function(c){CAL=c;syncCalUI();calState('Calibration enregistrée.')})
       .catch(function(e){calState(e.status===403?'Enregistrement réservé aux administrateurs.':'Enregistrement impossible ('+e.message+').')});
@@ -1058,7 +1068,7 @@ function setMode(m){
 }
 function drawAnnual(){
   var cv=$('chart2');if(!cv||!D.wx||!CFG||D.partial)return;
-  var inst={lat:DEM.lat0,lon:DEM.lon0,arrays:[{kwc:S.kwc,tilt:S.tilt,az:S.az}],inverterW:CFG.inverterW?CFG.inverterW*S.kwc/Math.max(0.1,CFG.arrays.reduce(function(s,a){return s+a.kwc},0)):0,scale:CAL.scale,horizonFn:D.hz&&D.hz.fn};
+  var inst={lat:DEM.lat0,lon:DEM.lon0,arrays:[{kwc:S.kwc,tilt:S.tilt,az:S.az}],inverterW:CFG.inverterW?CFG.inverterW*S.kwc/Math.max(0.1,CFG.arrays.reduce(function(s,a){return s+a.kwc},0)):0,scale:CAL.scale,map:CAL.map,horizonFn:D.hz&&D.hz.fn};
   var sum=energySummary(simulateSeries(inst,D.wx)),keys=Object.keys(sum.monthly).sort();
   $('annual-total').textContent=nf(sum.total_kwh,0)+' kWh'+(D.year===new Date().getFullYear()?' à ce jour':'');
   var rc=cv.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2),W=Math.max(200,Math.round(rc.width)),H=Math.round(rc.height)||120;
@@ -1165,7 +1175,7 @@ function start(d){
   $('modes').addEventListener('click',function(e){var b=e.target.closest('button');if(b)setMode(b.dataset.m)});
   $('liveBtn').addEventListener('click',function(){setMode(MODE==='live'?'reel':'live')});
   wirePanel();
-  $('year').value=S.year;$('o-year').textContent=S.year;
+  $('year').max=Math.max(2026,new Date().getFullYear());$('year').value=S.year;$('o-year').textContent=S.year;
   $('year').addEventListener('input',function(){S.year=+this.value;$('o-year').textContent=S.year;snowDepthAt.k=null;loadYear(S.year)});
   ['tilt','az','kwc'].forEach(function(id){$(id).addEventListener('input',function(){if(MODE==='reel')drawAnnual()})});
   var hudEl=$('hud'),togHud=function(){var o=hudEl.classList.toggle('open');hudEl.setAttribute('aria-expanded',String(o))};

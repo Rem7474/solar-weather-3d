@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 
@@ -36,10 +37,29 @@ def clean_obstacles(items: Any) -> list[dict]:
     return out
 
 
+def clean_map(m: Any) -> dict | None:
+    """Carte de correction par position du soleil (miroir de cleanMap dans core/sunmap.js)."""
+    if not isinstance(m, dict):
+        return None
+    def k(v):
+        x = _num(v)
+        return 1.0 if x is None else round(min(2.0, max(0.3, x)), 3)
+    cells = {}
+    raw = m.get("cells")
+    for key, v in list(raw.items() if isinstance(raw, dict) else [])[:648]:
+        x = _num(v)
+        if x is not None and re.fullmatch(r"\d{1,2}_\d{1,2}", str(key)):
+            cells[key] = round(min(2.0, max(0.0, x)), 2)
+    return {"kb": k(m.get("kb")), "kd": k(m.get("kd")), "cells": cells}
+
+
 def clean_calibration(c: Any) -> dict:
     c = c if isinstance(c, dict) else {}
     s = _num(c.get("scale"))
     out = {"obstacles": clean_obstacles(c.get("obstacles")), "scale": 1.0 if s is None else min(3.0, max(0.3, s))}
+    m = clean_map(c.get("map"))
+    if m:
+        out["map"] = m
     if c.get("calibrated_at"):
         out["calibrated_at"] = str(c["calibrated_at"])[:40]
     return out

@@ -7,8 +7,8 @@
 | `GET map?lat&lon` | `{roads:[[classe, largeur, xy]], house, bld:[[hauteur, xy]], veg:[[classe, anneaux…]], water:[[largeur, xy]]}`, mètres locaux (x = est, y = nord) |
 | `GET weather?lat&lon&start&end` | séries météo horaires ; `429` si le quota Open-Meteo est atteint |
 | `GET power?start&end` | `[{t, p_w, temp_c?}]` ; `404` sans source de mesures |
-| `GET calibration?lat&lon` | `{obstacles:[{az_from,az_to,el,label?}], scale, calibrated_at?}` ; vide par défaut (`obstacles:[]`, `scale:1`) |
-| `PUT calibration?lat&lon` | corps JSON de même forme, nettoyé et borné côté serveur (`scale` 0,3–3 ; `el` 0–80°) ; renvoie la valeur enregistrée. HA : administrateur uniquement (`403` sinon). Web app : fichier `calibration_<lat>_<lon>.json` dans `DATA_DIR`, corps limité à 64 Ko |
+| `GET calibration?lat&lon` | `{obstacles:[{az_from,az_to,el,label?}], scale, map?, calibrated_at?}` ; vide par défaut (`obstacles:[]`, `scale:1`) |
+| `PUT calibration?lat&lon` | corps JSON de même forme, nettoyé et borné côté serveur (`scale` 0,3–3 ; `el` 0–80° ; `map` `{kb,kd,cells}`, voir `etalonnage.md`) ; renvoie la valeur enregistrée. HA : administrateur uniquement (`403` sinon). Web app : fichier `calibration_<lat>_<lon>.json` dans `DATA_DIR`, corps limité à 64 Ko |
 | `GET geocode?q` | `[{label, lat, lon}]` (web app, géocodeur IGN) |
 
 `start`/`end` : ms UTC. Dans HA, le lieu est celui de la configuration ; les paramètres `lat`/`lon` sont ignorés.

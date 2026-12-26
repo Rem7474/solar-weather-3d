@@ -1,6 +1,7 @@
 // Obstacles manuels ou calibrés : secteurs d'azimut (compas) avec une hauteur d'horizon.
-// Forme enregistrée : { obstacles:[{az_from, az_to, el, label?}], scale, calibrated_at? } (el en degrés).
+// Forme enregistrée : { obstacles:[{az_from, az_to, el, label?}], scale, map?, calibrated_at? } (el en degrés ; map : voir sunmap.js).
 import { RAD } from './solar.js';
+import { cleanMap } from './sunmap.js';
 
 const mod360 = a => ((a % 360) + 360) % 360;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -15,8 +16,8 @@ export function cleanObstacles(list) {
 }
 
 export function cleanCalibration(c) {
-  const s = +c?.scale;
-  return { obstacles: cleanObstacles(c?.obstacles), scale: isFinite(s) ? clamp(s, 0.3, 3) : 1, ...(c?.calibrated_at ? { calibrated_at: String(c.calibrated_at).slice(0, 40) } : {}) };
+  const s = +c?.scale, map = cleanMap(c?.map);
+  return { ...(map ? { map } : {}), obstacles: cleanObstacles(c?.obstacles), scale: isFinite(s) ? clamp(s, 0.3, 3) : 1, ...(c?.calibrated_at ? { calibrated_at: String(c.calibrated_at).slice(0, 40) } : {}) };
 }
 
 /** Relève l'horizon `out` (Float32Array, radians, un pas par 360/n degrés) dans les secteurs ; bords adoucis sur `ramp` degrés. */

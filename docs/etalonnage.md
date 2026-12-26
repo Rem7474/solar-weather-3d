@@ -57,11 +57,20 @@ Mesuré / modèle par heure UTC (moyenne des journées claires des 15 et 16 déc
 - Rendement global par défaut : 0,90 (micro-onduleur APsystems DS3-L à environ 96 %, MPPT par panneau, câblage, salissure, tolérance des modules). L'ancienne valeur 0,82 sous-estimait l'installation d'environ 10 %.
 - `scale` : facteur appliqué à la puissance continue avant écrêtage, il absorbe le reste (rayonnement Open-Meteo, ciel clair simplifié).
 - `obstacles` : secteurs d'azimut (compas) où l'horizon est relevé en plus du relief et de la BD TOPO.
-- Auto-calibration (`core/autocal.js`) : sur les heures de ciel clair non écrêtées, `scale` est le 75e centile du rapport mesuré / modèle sans masque. Les heures nettement sous ce rapport donnent une borne basse d'horizon, les heures normales une borne haute, par pas de 5° d'azimut. Les secteurs dépassant le relief de base de plus de 1,5° deviennent des obstacles `auto`. Il faut des mesures horaires et plusieurs semaines de ciel clair ; le résultat est à vérifier avant l'enregistrement.
+- `map` : correction par position du soleil, calculée par la calibration sur les mesures (`core/sunmap.js`). Elle s'applique à la puissance continue, avant `scale` et l'écrêtage.
 
-## Essai de l'auto-calibration sur des mesures réelles (5 journées claires)
+## Calibration sur les mesures
 
-Sur 5 journées claires (juin, août, septembre, octobre, décembre ; somme des 4 voies, rendement 0,90) : 50 heures utilisables, 7 ombrées. Résultat : `scale` ≈ 1,25 et un obstacle au sud-est (135–140°, environ 12°), cohérent avec l'ombre du matin observée à la main (140–150°, 12–17°). Les secteurs du soir (255–300°) ne sont encadrés que par une borne basse : ils sont à confirmer avec davantage de journées avant de les enregistrer. Une estimation à intervalle large (> 8°) est ramenée à la borne basse + 1°.
+Le modèle sépare la puissance en une part directe (faisceau du soleil) et une part diffuse (ciel et sol). La calibration apprend :
+
+- `kb` et `kd` : un facteur pour chacune des deux parts (bornés à 0,4–1,8), ce qui distingue le temps clair du temps couvert ;
+- `cells` : un facteur de la part directe par case de position du soleil, 10° d'azimut × 5° de hauteur (borné à 0–1,6), interpolé entre les cases. Il porte les ombres et les écarts qui reviennent aux mêmes positions du soleil. Une case avec peu de mesures reste proche de 1.
+
+Toutes les heures mesurées servent, quel que soit le ciel. Sont écartées : les heures écrêtées, le soleil sous 3°, les puissances négligeables et les jours à production quasi nulle (neige sur les panneaux, panne).
+
+L'écran de calage affiche par mois l'énergie mesurée et l'énergie simulée avant et après, ainsi que l'écart moyen par jour. La colonne « après » est calculée en validation croisée : la carte appliquée à une semaine est apprise sur les autres. La calibration n'est conservée qu'après « Enregistrer ».
+
+Il faut au moins 100 heures exploitables. La carte ne connaît que les positions du soleil déjà mesurées : les mois sans mesure reçoivent les facteurs `kb` et `kd` seuls pour les positions nouvelles. L'inclinaison et l'azimut restent ceux de la configuration.
 
 ## Import d'un export APsystems (énergie horaire)
 
@@ -77,5 +86,5 @@ L'export couvre toute la durée de vie de l'installation, sans les trous de capt
 
 Format `datetime;puissance_W;energie_kWh` (heure légale française, un point par mise à jour de l'ECU) : même emplacement que ci-dessus.
 - La puissance est lue point par point ; une valeur n'est valable que 1,5 × l'intervalle médian du fichier. Un silence plus long est un trou : le pas de 5 min correspondant est écarté, jamais interpolé.
-- Le fichier fournit à la fois les moyennes horaires (courbe « Mesurée ») et les pas de 5 min de l'auto-calibration, sur toute la période couverte.
+- Le fichier fournit à la fois les moyennes horaires (courbe « Mesurée ») et les pas de 5 min de la courbe mesurée, sur toute la période couverte.
 - Le recalage horaire mensuel s'applique comme pour l'export horaire.

@@ -48,10 +48,10 @@ export function horizonFactor(sp, horizonFn) {
   return smooth(hz - 1.5 * RAD, hz + 1.5 * RAD, sp.el);
 }
 
-/** Rayonnement dans le plan des panneaux (W/m²). ghi mesuré/météo ; dni/dhi optionnels (sinon Erbs). */
-export function planeOfArray({ ghi, dni, dhi }, sp, tiltDeg, azDeg, { albedo = 0.2, shade = 1 } = {}) {
+/** Rayonnement dans le plan des panneaux (W/m²), parts directe et diffuse. ghi mesuré/météo ; dni/dhi optionnels (sinon Erbs). */
+export function planeParts({ ghi, dni, dhi }, sp, tiltDeg, azDeg, { albedo = 0.2, shade = 1 } = {}) {
   const s = Math.sin(sp.el);
-  if (s <= 0.012 || !(ghi > 0)) return 0;
+  if (s <= 0.012 || !(ghi > 0)) return { beam: 0, diffuse: 0 };
   if (dhi == null || dni == null) {
     const cs = clearSky(sp.el);
     const kt = clamp(ghi / Math.max(cs.ghi, 1), 0, 1.2);
@@ -65,7 +65,13 @@ export function planeOfArray({ ghi, dni, dhi }, sp, tiltDeg, azDeg, { albedo = 0
   const cosI = Math.max(0, sx * nx + s * cosB + sz * nz);
   const direct = dni * shade;
   const g = dhi + direct * s;
-  return direct * cosI + dhi * (1 + cosB) / 2 + albedo * g * (1 - cosB) / 2;
+  return { beam: direct * cosI, diffuse: dhi * (1 + cosB) / 2 + albedo * g * (1 - cosB) / 2 };
+}
+
+/** Rayonnement total dans le plan des panneaux (W/m²). */
+export function planeOfArray(wx, sp, tiltDeg, azDeg, opts) {
+  const p = planeParts(wx, sp, tiltDeg, azDeg, opts);
+  return p.beam + p.diffuse;
 }
 
 /** Température de cellule (°C). tInverter prioritaire si fournie. */
@@ -74,6 +80,19 @@ export const cellTemp = (tAir, poa) => tAir + 0.03 * poa;
 /** Puissance DC d'un pan (W), avant écrêtage. */
 export function arrayPower(poa, kwc, tCell, eff = 0.90, gamma = 0.0035) {
   return Math.max(0, kwc * 1000 * (poa / 1000) * eff * (1 - gamma * (tCell - 25)));
+}
+
+/** Puissance DC du modèle à l'instant wx.t, parts directe et diffuse (W), tous pans, sans calibration. */
+export function dcComponents(install, wx) {
+  const sp = sunPosition(wx.t, install.lat, install.lon), shade = horizonFactor(sp, install.horizonFn);
+  let beam = 0, diffuse = 0;
+  for (const a of install.arrays) {
+    const p = planeParts(wx, sp, a.tilt, a.az, { albedo: wx.snow > 0 ? 0.6 : 0.2, shade }), poa = p.beam + p.diffuse;
+    if (!poa) continue;
+    const dc = arrayPower(poa, a.kwc, cellTemp(wx.temp ?? 10, poa), install.eff);
+    beam += dc * p.beam / poa; diffuse += dc * p.diffuse / poa;
+  }
+  return { beam, diffuse, sp, shade };
 }
 
 /**

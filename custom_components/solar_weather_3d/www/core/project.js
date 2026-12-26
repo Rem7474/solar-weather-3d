@@ -1,19 +1,16 @@
 // Séries simulées, bilans énergétiques (mode Projet) et comparaison de configurations.
-import { sunPosition, planeOfArray, horizonFactor, cellTemp, arrayPower, dayOfYear } from './solar.js';
+import { dcComponents, dayOfYear } from './solar.js';
+import { applyMap } from './sunmap.js';
 
 const HALF_HOUR = 1800e3;
 
 /** Puissance moyenne de l'heure démarrant à wx.t (évaluée à mi-heure). install = {lat, lon, arrays, inverterW?, eff?, horizonFn?, tInverterFn?} */
 export function hourPower(install, wx, { shadeOverride } = {}) {
-  const sp = sunPosition(wx.t + HALF_HOUR, install.lat, install.lon);
-  const shade = shadeOverride ?? horizonFactor(sp, install.horizonFn);
-  const albedo = wx.snow > 0 ? 0.6 : 0.2;
-  let dc = 0;
-  for (const a of install.arrays) {
-    const poa = planeOfArray(wx, sp, a.tilt, a.az, { albedo, shade });
-    dc += arrayPower(poa, a.kwc, cellTemp(wx.temp ?? 10, poa), install.eff);
-  }
-  dc *= install.scale ?? 1; // facteur de calibration (puissance crête réelle, rendement)
+  const at = { ...wx, t: wx.t + HALF_HOUR };
+  const c = dcComponents(shadeOverride == null ? install : { ...install, horizonFn: null }, at);
+  const shade = shadeOverride ?? c.shade, beam = shadeOverride == null ? c.beam : c.beam * shadeOverride;
+  const sp = c.sp;
+  const dc = applyMap(install.map, beam, c.diffuse, sp) * (install.scale ?? 1); // calibration par position du soleil, puis ajustement manuel
   return { p_w: install.inverterW ? Math.min(dc, install.inverterW) : dc, p_dc_w: dc, shade, el: sp.el };
 }
 
