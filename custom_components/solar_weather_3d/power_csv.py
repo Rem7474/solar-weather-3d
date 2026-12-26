@@ -111,6 +111,16 @@ def fine_from_points(points: list, step: int = 300_000) -> dict:
 
 
 _CACHE: dict = {}
+_FINE: dict = {}
+
+
+def fine_cached(points: list, shifts: dict, step: int) -> dict:
+    """Pas fins de tout l'export, calculés une fois par fichier lu, recalage et pas (chaque jour demandé s'y découpe)."""
+    key = (tuple(sorted(shifts.items())), step)
+    hit = _FINE.get(key)
+    if hit is None or hit[0] is not points:
+        _FINE[key] = hit = (points, fine_from_points(shift_points(points, shifts), step))
+    return hit[1]
 
 
 def load_dir_full(folder: str) -> tuple[list[dict], list]:

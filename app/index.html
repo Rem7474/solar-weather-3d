@@ -830,22 +830,47 @@ function setPresetUI(){
 function syncTime(){$('t').value=S.min;$('o-t').textContent=fmtT(S.min)}
 
 var series=null,chartKey='';
+var fineWant='',fineTimer=0;
+function fineStale(d){
+  var k=utcOf(d,0),old=D.fine.get(k),now=Date.now();
+  // un jour passé est lu une fois ; le jour en cours est relu toutes les 5 min
+  return !D.fine.has(k)||!!(old&&utcOf(d,1440)>now&&now-old.at>300e3);
+}
+// une requête pour les jours from..to, rangés jour par jour
+function loadFine(from,to,visible){
+  var store=D.fine,busy=$('alert'),now=Date.now(),days=[];
+  for(var d=from;d<=to;d++){
+    var k=utcOf(d,0),old=store.get(k);
+    if(old)old.at=now;else store.set(k,null);
+    days.push({k:k,end:utcOf(d,1440),old:old});
+  }
+  if(visible)busy.textContent='Chargement du détail à 5 min…';
+  API.powerFine(days[0].k,days[days.length-1].end,300).catch(function(){return null}).then(function(F){
+    if(visible&&/détail/.test(busy.textContent))busy.textContent='';
+    // échec : nouvel essai dans 30 s plutôt que de rester en moyennes horaires
+    if(!F){setTimeout(function(){days.forEach(function(x){if(!x.old&&store.get(x.k)===null)store.delete(x.k)});series=null;chartDirty=true},30000);return}
+    days.forEach(function(x){
+      var m=new Map();(F.rows||[]).forEach(function(r){if(r.t>=x.k&&r.t<x.end)m.set(r.t,r.p_w)});m.at=now;
+      if(!m.size&&x.old)return;
+      store.set(x.k,m);
+    });
+    if(store===D.fine){series=null;chartDirty=true}
+  });
+}
 function fetchFine(){
   if(!isReal()||!API||!API.powerFine||!D.pw.size)return;
-  var k=utcOf(S.doy,0),end=utcOf(S.doy,1440),old=D.fine.get(k),now=Date.now();
-  // un jour passé est lu une fois ; le jour en cours est relu toutes les 5 min
-  if(D.fine.has(k)&&!(old&&end>now&&now-old.at>300e3))return;
-  if(old)old.at=now;else D.fine.set(k,null);
-  var store=D.fine,busy=$('alert');
-  if(!old)busy.textContent='Chargement du détail à 5 min…';
-  API.powerFine(k,end,300).catch(function(){return null}).then(function(F){
-    if(/détail/.test(busy.textContent))busy.textContent='';
-    // échec : nouvel essai dans 30 s plutôt que de rester en moyennes horaires
-    if(!F){setTimeout(function(){if(!old&&store.get(k)===null){store.delete(k);series=null;chartDirty=true}},30000);return}
-    var m=new Map();((F&&F.rows)||[]).forEach(function(r){m.set(r.t,r.p_w)});m.at=now;
-    if(!m.size&&old)return;
-    store.set(k,m);if(m.size&&store===D.fine){series=null;chartDirty=true}
-  });
+  var d=S.doy;
+  if(fineStale(d)){
+    // le curseur des jours traverse beaucoup de dates : seule celle où il s'arrête est demandée
+    var want=S.year+':'+d;
+    if(want!==fineWant){fineWant=want;clearTimeout(fineTimer);fineTimer=setTimeout(function(){fineWant='';if(S.doy===d&&fineStale(d))loadFine(d,d,!D.fine.has(utcOf(d,0)))},120)}
+    return;
+  }
+  if(D.fine.get(utcOf(d,0))===null)return;
+  // jour affiché reçu : les voisins sont préparés d'avance
+  var miss=[];
+  for(var i=Math.max(1,d-3);i<=Math.min(365,d+3);i++)if(utcOf(i,0)<=Date.now()&&!D.fine.has(utcOf(i,0)))miss.push(i);
+  if(miss.length)loadFine(miss[0],miss[miss.length-1],false);
 }
 function ensureSeries(){
   fetchFine();

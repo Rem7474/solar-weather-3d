@@ -20,7 +20,7 @@ from homeassistant.helpers.storage import Store
 from . import terrain_gen
 from .calib import clean_calibration
 from .power_bins import bin_power
-from .power_csv import align_to_reference, describe_dir, fine_from_points, load_dir_full, shift_points
+from .power_csv import align_to_reference, describe_dir, fine_cached, load_dir_full, shift_points
 from .const import API_URL, DOMAIN, CONF_ARRAYS, CONF_INVERTER_W, CONF_LAT, CONF_LON, CONF_POWER_ENTITIES, CONF_TEMP_ENTITIES
 from .weather import RateLimited, get_weather
 
@@ -214,9 +214,12 @@ class PowerFineView(_Base):
         csv = None
         if pts:  # export à 5 min déposé dans import/ : toute la période qu'il couvre, intervalle vérifié
             shifts = (self.hass.data.get(DOMAIN) or {}).get("_csv_shifts") or {}
-            csv = await self.hass.async_add_executor_job(lambda: fine_from_points(shift_points(pts, shifts), step))
+            full = await self.hass.async_add_executor_job(fine_cached, pts, shifts, step)
             a, b = float(q.get("start", 0)), float(q.get("end", now.timestamp() * 1000))
-            csv["rows"] = [r for r in csv["rows"] if a <= r["t"] < b]
+            csv = {**full, "rows": [r for r in full["rows"] if a <= r["t"] < b]}
+            first, last = shift_points([pts[0], pts[-1]], shifts)
+            if first[0] <= a and last[0] >= b:  # l'export couvre toute la demande : inutile de lire l'historique HA
+                return self.json(csv)
         if not pw:
             return self.json(csv) if csv else self.json({"error": "aucune entité de puissance"}, 404)
         end = min(float(q.get("end", now.timestamp() * 1000)), now.timestamp() * 1000)

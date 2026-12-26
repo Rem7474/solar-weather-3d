@@ -48,9 +48,11 @@ const wxCache = {
 
 // --- puissance mesurée : CSV (t UTC ISO ou ms, colonne P en W) ou Home Assistant (WebSocket, statistiques horaires) ---
 // Lit les fichiers (cache par date de modification) : lignes horaires + points bruts à 5 min si le fichier en contient.
-const csvCache = new Map();
+const csvCache = new Map(), csvMerged = new Map();
 function csvLoad(spec) {
   const files = spec.split(',').map(x => x.trim()).filter(Boolean).flatMap(f => fs.existsSync(f) && fs.statSync(f).isDirectory() ? fs.readdirSync(f).filter(n => /\.csv$/i.test(n)).sort().map(n => path.join(f, n)) : [f]);
+  const sig = files.map(f => `${f}:${fs.statSync(f).mtimeMs}`).join('|'), done = csvMerged.get(spec);
+  if (done?.sig === sig) return done.out;
   const by = new Map(), pts = new Map();
   for (const file of files) {
     const mt = fs.statSync(file).mtimeMs; let c = csvCache.get(file);
@@ -67,7 +69,9 @@ function csvLoad(spec) {
     for (const r of c.rows) by.set(r.t, r);
     for (const pt of c.points) pts.set(pt[0], pt);
   }
-  return { rows: [...by.values()].sort((a, b) => a.t - b.t), points: [...pts.values()].sort((a, b) => a[0] - b[0]) };
+  const out = { rows: [...by.values()].sort((a, b) => a.t - b.t), points: [...pts.values()].sort((a, b) => a[0] - b[0]) };
+  csvMerged.set(spec, { sig, out });
+  return out;
 }
 const csvPower = spec => csvLoad(spec).rows;
 // Recalage horaire mensuel (heure du fichier sans fuseau) sur les statistiques HA ; mémorisé pour les lignes fines
@@ -114,11 +118,24 @@ function haFine(start, end, step) {
     return binPower(series, { start: Math.ceil(start / step) * step, end, step });
   });
 }
+// pas fins de tout l'export, calculés une fois par fichier lu, recalage et pas
+const fineMemo = new Map();
+function fineCached(points, shifts, step) {
+  const key = JSON.stringify([shifts, step]);
+  let hit = fineMemo.get(key);
+  if (hit?.points !== points) fineMemo.set(key, (hit = { points, f: fineFromPoints(shiftPoints(points, shifts), step) }));
+  return hit.f;
+}
 async function powerFine(start, end, step) {
   let csv = null;
   if (env.POWER_CSV) { // points bruts du fichier (5 min) : couvrent toute l'année, intervalle vérifié
     const { points } = csvLoad(env.POWER_CSV);
-    if (points.length) { const f = fineFromPoints(shiftPoints(points, csvShifts), step); csv = { ...f, rows: f.rows.filter(r => r.t >= start && r.t < end) }; }
+    if (points.length) {
+      const f = fineCached(points, csvShifts, step);
+      csv = { ...f, rows: f.rows.filter(r => r.t >= start && r.t < end) };
+      const [first, last] = shiftPoints([points[0], points[points.length - 1]], csvShifts);
+      if (first[0] <= start && last[0] >= end) return csv; // l'export couvre toute la demande
+    }
   }
   if (!(env.HA_URL && env.HA_TOKEN)) return csv;
   const rec = await haFine(Math.max(start, Date.now() - 60 * 864e5), Math.min(end, Date.now()), step); // recorder : fenêtre limitée

@@ -12,6 +12,13 @@ class T(unittest.TestCase):
         self.assertEqual(r[1797757200000], 796.124)  # 10 h Paris (hiver) = 09 h UTC
         self.assertEqual(r[1782907200000], 1250.0)  # 14 h Paris (été) = 12 h UTC
 
+    def test_pas_fins_gardes(self):
+        pts = [[1_700_000_100_000 + i * 300_000, 100.0] for i in range(12)]
+        a = c.fine_cached(pts, {}, 300_000)
+        self.assertIs(c.fine_cached(pts, {}, 300_000), a)
+        self.assertEqual(a, c.fine_from_points(pts, 300_000))
+        self.assertIsNot(c.fine_cached(list(pts), {}, 300_000), a)  # fichier relu
+
     def test_export_5min(self):
         rows = ["datetime;puissance_W;energie_kWh"]
         rows += [f"2026-12-20 10:{m:02d}:00;{800 if m < 30 else 400};0,0" for m in range(0, 60, 5)]
