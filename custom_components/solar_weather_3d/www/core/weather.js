@@ -89,8 +89,9 @@ export async function getWeather({ lat, lon, startMs, endMs, cache = memoryCache
     const key = `om3:${lat.toFixed(3)},${lon.toFixed(3)}:${c.key}`;
     const done = c.end < now - 7 * 24 * HOUR;
     const hit = cache.get(key);
-    // un mois resté sans réponse du satellite est redemandé
-    let data = hit && ((done && hit.sat) || now - hit.at < ttlMs) ? hit.rows : null;
+    // définitif seulement s'il a été lu après la fin du mois ; resté sans réponse du satellite, il est redemandé
+    const final = done && hit?.sat && hit.at > c.end + 8 * 24 * HOUR;
+    let data = hit && (final || now - hit.at < ttlMs) ? hit.rows : null;
     if (!data) {
       const recent = c.end >= now - 5 * 24 * HOUR; // l'archive a ~5 jours de retard : prévision + past_days
       const common = `latitude=${lat}&longitude=${lon}&hourly=${HOURLY.join(',')}&timezone=UTC`;

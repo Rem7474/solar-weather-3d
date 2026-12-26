@@ -97,8 +97,9 @@ async def get_weather(session, cache_dir: str, lat: float, lon: float, start_ms:
         data = None
         hit = await asyncio.to_thread(_read, path)
         if hit is not None:
-            # un mois resté sans réponse du satellite est redemandé
-            if (done and hit.get("sat")) or now - hit["at"] < 3 * HOUR:
+            # définitif seulement s'il a été lu après la fin du mois ; resté sans réponse du satellite, il est redemandé
+            final = done and hit.get("sat") and hit["at"] > b.timestamp() + 8 * 86400
+            if final or now - hit["at"] < 3 * HOUR:
                 data = hit["rows"]
         if data is None:
             recent = b.timestamp() >= now - 5 * 86400

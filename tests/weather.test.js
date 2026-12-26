@@ -64,3 +64,11 @@ test('satellite indisponible : archive seule, puis redemandé', async () => {
   up = true;
   assert.equal((await getWeather({ ...args, now: Date.UTC(2027, 0, 2) }))[0].ghi, 30);
 });
+
+test('mois lu avant sa fin : redemandé une fois terminé, puis gardé', async () => {
+  let calls = 0;
+  const f = async url => { calls++; return { ok: true, status: 200, json: async () => (url.includes('satellite') ? sat : om) }; };
+  const args = { lat: 45.9, lon: 6.13, startMs: Date.UTC(2026, 11, 14), endMs: Date.UTC(2026, 11, 14), cache: memoryCache(), fetchFn: f };
+  for (const now of [Date.UTC(2026, 11, 20), Date.UTC(2027, 1, 1), Date.UTC(2027, 2, 1)]) await getWeather({ ...args, now });
+  assert.equal(calls, 4); // deux lectures (archive + satellite), rien à la troisième
+});
