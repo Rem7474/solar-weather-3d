@@ -869,7 +869,7 @@ function fetchFine(){
   if(D.fine.get(utcOf(d,0))===null)return;
   // jour affiché reçu : les voisins sont préparés d'avance
   var miss=[];
-  for(var i=Math.max(1,d-3);i<=Math.min(365,d+3);i++)if(utcOf(i,0)<=Date.now()&&!D.fine.has(utcOf(i,0)))miss.push(i);
+  for(var i=Math.max(1,d-3);i<=Math.min(daysIn(S.year),d+3);i++)if(utcOf(i,0)<=Date.now()&&!D.fine.has(utcOf(i,0)))miss.push(i);
   if(miss.length)loadFine(miss[0],miss[miss.length-1],false);
 }
 function ensureSeries(){
@@ -915,7 +915,25 @@ function placeCursor(W){
 }
 
 var hudT=0;
+function daysIn(y){return (y%4===0&&y%100!==0)||y%400===0?366:365}
+// jour précédent ou suivant ; au bout de l'année on passe à la voisine (la simulation reboucle sur la sienne)
+function dayTarget(n){
+  var d=S.doy+n,y=S.year;
+  if(d>=1&&d<=daysIn(y))return {y:y,d:d};
+  if(MODE==='sim')return {y:y,d:d<1?daysIn(y):1};
+  y+=n;
+  return y<+$('year').min||y>+$('year').max?null:{y:y,d:n<0?daysIn(y):1};
+}
+function stepDay(n){
+  var t=dayTarget(n);if(!t)return;
+  if(t.y===S.year){nudge('d',t.d);return}
+  var live=MODE==='live';
+  S.year=t.y;$('year').value=t.y;$('o-year').textContent=t.y;snowDepthAt.k=null;$('d').max=daysIn(t.y);
+  nudge('d',t.d);
+  if(!live)loadYear(t.y); // en quittant le direct, l'année est déjà demandée
+}
 function updateHud(R){
+  $('d').max=daysIn(S.year);$('dayPrev').disabled=!dayTarget(-1);$('dayNext').disabled=!dayTarget(1);
   $('h-clock').textContent=fmtT(S.min);$('h-date').textContent=fmtD(S.doy)+(R.real?' '+S.year:'');
   var eld=R.sp.el/RAD,azd=R.sp.az/RAD;
   $('h-sun').textContent=eld>0?(R.sp.el<R.hz?'derrière le relief ('+nf(eld,0)+'°)':nf(eld,0)+'° · '+dir8(azd)+' '+nf(azd,0)+'°'):'sous l\u2019horizon';
@@ -1158,8 +1176,8 @@ function wirePanel(){
     Array.prototype.forEach.call(this.children,function(x){x.setAttribute('aria-selected',String(x===b))});
     Array.prototype.forEach.call(document.querySelectorAll('.tabpane'),function(x){x.hidden=x.dataset.pane!==b.dataset.tab});
     if(MODE==='reel')drawAnnual();syncReset()});
-  $('dayPrev').addEventListener('click',function(){nudge('d',Math.max(1,S.doy-1))});
-  $('dayNext').addEventListener('click',function(){nudge('d',Math.min(365,S.doy+1))});
+  $('dayPrev').addEventListener('click',function(){stepDay(-1)});
+  $('dayNext').addEventListener('click',function(){stepDay(1)});
   $('resetInstall').addEventListener('click',function(){var i=installed();if(!i)return;['tilt','az','kwc'].forEach(function(k){nudge(k,i[k]);S[k]=i[k];$('o-'+k).textContent=fmts[k](i[k])});chartDirty=true;syncReset()});
   ['tilt','az','kwc'].forEach(function(k){$(k).addEventListener('input',syncReset)});
   var cv=$('chart'),down=false;
@@ -1201,7 +1219,7 @@ function start(d){
   $('liveBtn').addEventListener('click',function(){setMode(MODE==='live'?'reel':'live')});
   wirePanel();
   $('year').max=Math.max(2026,new Date().getFullYear());$('year').value=S.year;$('o-year').textContent=S.year;
-  $('year').addEventListener('input',function(){S.year=+this.value;$('o-year').textContent=S.year;snowDepthAt.k=null;loadYear(S.year)});
+  $('year').addEventListener('input',function(){S.year=+this.value;$('o-year').textContent=S.year;snowDepthAt.k=null;$('d').max=daysIn(S.year);if(S.doy>daysIn(S.year))nudge('d',daysIn(S.year));loadYear(S.year)});
   ['tilt','az','kwc'].forEach(function(id){$(id).addEventListener('input',function(){if(MODE==='reel')drawAnnual()})});
   var hudEl=$('hud'),togHud=function(){var o=hudEl.classList.toggle('open');hudEl.setAttribute('aria-expanded',String(o))};
   hudEl.addEventListener('click',togHud);
