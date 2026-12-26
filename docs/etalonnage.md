@@ -59,6 +59,12 @@ Mesuré / modèle par heure UTC (moyenne des journées claires des 15 et 16 déc
 - `obstacles` : secteurs d'azimut (compas) où l'horizon est relevé en plus du relief et de la BD TOPO.
 - `map` : correction par position du soleil, calculée par la calibration sur les mesures (`core/sunmap.js`). Elle s'applique à la puissance continue, avant `scale` et l'écrêtage.
 
+## Source du rayonnement
+
+Température, nuages, pluie et neige viennent de l'archive et de la prévision Open-Meteo. Le rayonnement (global, direct, diffus) des heures écoulées vient de l'API satellite d'Open-Meteo (`satellite_radiation_seamless`) ; les heures qu'elle ne couvre pas gardent les valeurs de l'archive ou de la prévision.
+
+Sur l'installation de référence (2026, 45°, avec calibration), l'écart moyen par jour est de 0,51 kWh avec ce rayonnement contre 0,97 kWh avec l'archive seule.
+
 ## Calibration sur les mesures
 
 Le modèle sépare la puissance en une part directe (faisceau du soleil) et une part diffuse (ciel et sol). La calibration apprend :

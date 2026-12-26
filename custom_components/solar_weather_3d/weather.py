@@ -1,5 +1,7 @@
 """Client Open-Meteo avec cache disque mensuel (miroir de core/weather.js).
 
+Le rayonnement vient du satellite pour les heures écoulées qu'il couvre, sinon de l'archive ou de la prévision.
+
 Contrat de sortie : [{t, ghi, dni, dhi, cloud_low, cloud_mid, cloud_high, temp, precip, snow}], t = début d'heure (ms UTC).
 """
 from __future__ import annotations
@@ -29,6 +31,34 @@ def from_open_meteo(j: dict) -> list[dict]:
                     "cloud_low": h["cloud_cover_low"][i], "cloud_mid": h["cloud_cover_mid"][i], "cloud_high": h["cloud_cover_high"][i],
                     "temp": h["temperature_2m"][i], "precip": h["precipitation"][i], "snow": h["snowfall"][i]})
     return out
+
+
+def with_satellite(rows: list[dict], j: dict, now: float) -> list[dict]:
+    """Remplace le rayonnement des heures écoulées par la mesure satellite, quand elle est complète."""
+    h, sat = j["hourly"], {}
+    for ts, ghi, dni, dhi in zip(h["time"], h["shortwave_radiation"], h["direct_normal_irradiance"], h["diffuse_radiation"]):
+        end = int(datetime.fromisoformat(ts).replace(tzinfo=timezone.utc).timestamp())
+        if None not in (ghi, dni, dhi) and end <= now:
+            sat[(end - HOUR) * 1000] = {"ghi": ghi, "dni": dni, "dhi": dhi}
+    return [{**r, **sat.get(r["t"], {})} for r in rows]
+
+
+async def _satellite(session, lat: float, lon: float, a: datetime, b: datetime, now: float):
+    last = min(b, datetime.fromtimestamp(now, timezone.utc))
+    url = (f"https://satellite-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}"
+           f"&hourly={','.join(HOURLY.split(',')[:3])}&models=satellite_radiation_seamless&timezone=UTC"
+           f"&start_date={a:%Y-%m-%d}&end_date={last:%Y-%m-%d}")
+
+    async def fetch():
+        async with session.get(url) as r:
+            r.raise_for_status()
+            return await r.json()
+
+    try:
+        j = await asyncio.wait_for(fetch(), 20)
+        return j if "hourly" in j else None
+    except Exception:  # complément facultatif : sans lui, l'archive et la prévision suffisent
+        return None
 
 
 def month_chunks(start_ms: int, end_ms: int):
@@ -62,12 +92,13 @@ async def get_weather(session, cache_dir: str, lat: float, lon: float, start_ms:
     await asyncio.to_thread(os.makedirs, cache_dir, exist_ok=True)  # pas d'accès disque dans la boucle de HA
     rows: list[dict] = []
     for key, a, b in month_chunks(start_ms, end_ms):
-        path = os.path.join(cache_dir, f"om2_{lat:.3f}_{lon:.3f}_{key}.json")
+        path = os.path.join(cache_dir, f"om3_{lat:.3f}_{lon:.3f}_{key}.json")
         done = b.timestamp() < now - 7 * 86400
         data = None
         hit = await asyncio.to_thread(_read, path)
         if hit is not None:
-            if done or now - hit["at"] < 3 * HOUR:
+            # un mois resté sans réponse du satellite est redemandé
+            if (done and hit.get("sat")) or now - hit["at"] < 3 * HOUR:
                 data = hit["rows"]
         if data is None:
             recent = b.timestamp() >= now - 5 * 86400
@@ -77,6 +108,7 @@ async def get_weather(session, cache_dir: str, lat: float, lon: float, start_ms:
                 url = f"https://api.open-meteo.com/v1/forecast?{common}&past_days={days}&forecast_days=2"
             else:
                 url = f"https://archive-api.open-meteo.com/v1/archive?{common}&start_date={a:%Y-%m-%d}&end_date={b:%Y-%m-%d}"
+            satellite = asyncio.ensure_future(_satellite(session, lat, lon, a, b, now))
             try:
                 for k in range(3):
                     async with session.get(url) as r:
@@ -88,12 +120,17 @@ async def get_weather(session, cache_dir: str, lat: float, lon: float, start_ms:
                             continue
                         r.raise_for_status()
                         data = from_open_meteo(await r.json())
-                        await asyncio.to_thread(_write, path, {"at": now, "rows": data})
+                        sat = await satellite
+                        if sat:
+                            data = with_satellite(data, sat, now)
+                        await asyncio.to_thread(_write, path, {"at": now, "rows": data, "sat": bool(sat)})
                         break
             except RateLimited:
                 if hit is None:
                     raise
                 data = hit["rows"]
+            finally:
+                satellite.cancel()  # sans effet s'il est terminé
         rows += [r for r in data if a.timestamp() * 1000 <= r["t"] < (b.timestamp() + 86400) * 1000]
     seen, out = set(), []
     for r in sorted(rows, key=lambda r: r["t"]):

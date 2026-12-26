@@ -4,7 +4,7 @@
 core/            modèle solaire en JS pur (aucune dépendance à Home Assistant)
   solar.js       position du soleil, ciel clair (Meinel), Erbs, plan incliné, production
   horizon.js     masque d'horizon : relief (grille polaire) + obstacles (bâtiments, végétation)
-  weather.js     client Open-Meteo (cache mensuel, reprise sur 429), mappeur NASA POWER
+  weather.js     client Open-Meteo (rayonnement satellite, cache mensuel, reprise sur 429), mappeur NASA POWER
   project.js     séries simulées, bilans mensuels/annuels, comparaison de configurations
   inversion.js   puissance mesurée → indice de clarté → couvert nuageux (garde-fous)
   fit.js         ajustement inclinaison / azimut / décalage horaire

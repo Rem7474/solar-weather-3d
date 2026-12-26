@@ -1,6 +1,6 @@
 # Météo solaire 3D
 
-Rejeu 3D « low poly » de la météo et de l'ensoleillement réels d'une maison, à partir de la production des panneaux solaires et de la météo historique (Open-Meteo). Permet aussi de simuler d'autres orientations et inclinaisons.
+Rejeu 3D « low poly » de la météo et de l'ensoleillement réels d'une maison, à partir de la production des panneaux solaires et de la météo historique (Open-Meteo, rayonnement mesuré par satellite). Permet aussi de simuler d'autres orientations et inclinaisons.
 
 - **Mode Mesure** : rejoue une journée passée avec la production réelle (courbe mesurée contre simulée).
 - **Mode Projet** : estime la production d'une installation sans capteur (lieu, inclinaison, azimut, kWc), avec bilan mensuel et annuel sur une année de météo réelle.

@@ -1,4 +1,5 @@
 // Client météo : Open-Meteo (archive + prévision) avec cache, repli NASA POWER.
+// Le rayonnement vient du satellite pour les heures écoulées qu'il couvre, sinon de l'archive ou de la prévision.
 // Contrat de sortie : [{t, ghi, dni, dhi, cloud_low, cloud_mid, cloud_high, temp, precip, snow}]
 // t = DÉBUT de l'heure (ms UTC). Open-Meteo étiquette l'heure par sa fin : on retire 1 h.
 // Le modèle solaire doit donc être évalué au milieu de l'heure (t + 30 min), comme les statistiques HA (début de période).
@@ -21,6 +22,16 @@ export function fromOpenMeteo(json) {
   return out;
 }
 
+/** Remplace le rayonnement des heures écoulées par la mesure satellite, quand elle est complète. */
+export function withSatellite(rows, json, now = Date.now()) {
+  const h = json.hourly, sat = new Map();
+  for (let i = 0; i < h.time.length; i++) {
+    const t = parseOM(h.time[i]), ghi = h.shortwave_radiation[i], dni = h.direct_normal_irradiance[i], dhi = h.diffuse_radiation[i];
+    if (ghi != null && dni != null && dhi != null && t + HOUR <= now) sat.set(t, { ghi, dni, dhi });
+  }
+  return rows.map(r => ({ ...r, ...sat.get(r.t) }));
+}
+
 /** Mappe NASA POWER (horaire, UTC, -999 = absent). Pas de nuages détaillés : cloud_* = null. */
 export function fromNasa(json) {
   const p = json.properties.parameter, out = [];
@@ -39,9 +50,9 @@ export const memoryCache = () => { const m = new Map(); return { get: k => m.get
 
 export class RateLimited extends Error { constructor(msg, retryAfter) { super(msg); this.retryAfter = retryAfter; } }
 
-async function getJson(url, { fetchFn = fetch, retries = 3, sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+async function getJson(url, { fetchFn = fetch, retries = 3, sleep = ms => new Promise(r => setTimeout(r, ms)), signal } = {}) {
   for (let k = 0; ; k++) {
-    const r = await fetchFn(url);
+    const r = await fetchFn(url, { signal });
     if (r.status === 429) {
       const body = await r.text().catch(() => '');
       // « limite quotidienne » : inutile d'insister avant le lendemain ; limite par minute/heure : on patiente.
@@ -75,19 +86,26 @@ export function monthChunks(startMs, endMs) {
 export async function getWeather({ lat, lon, startMs, endMs, cache = memoryCache(), fetchFn = fetch, now = Date.now(), ttlMs = 3 * HOUR, sleep }) {
   const rows = [];
   for (const c of monthChunks(startMs, endMs)) {
-    const key = `om2:${lat.toFixed(3)},${lon.toFixed(3)}:${c.key}`;
+    const key = `om3:${lat.toFixed(3)},${lon.toFixed(3)}:${c.key}`;
     const done = c.end < now - 7 * 24 * HOUR;
     const hit = cache.get(key);
-    let data = hit && (done || now - hit.at < ttlMs) ? hit.rows : null;
+    // un mois resté sans réponse du satellite est redemandé
+    let data = hit && ((done && hit.sat) || now - hit.at < ttlMs) ? hit.rows : null;
     if (!data) {
       const recent = c.end >= now - 5 * 24 * HOUR; // l'archive a ~5 jours de retard : prévision + past_days
       const common = `latitude=${lat}&longitude=${lon}&hourly=${HOURLY.join(',')}&timezone=UTC`;
       const url = recent
         ? `https://api.open-meteo.com/v1/forecast?${common}&past_days=${Math.min(92, Math.ceil((now - c.start) / 864e5) + 1)}&forecast_days=2`
         : `https://archive-api.open-meteo.com/v1/archive?${common}&start_date=${iso(c.start)}&end_date=${iso(c.end)}`;
+      const satUrl = `https://satellite-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&hourly=${HOURLY.slice(0, 3).join(',')}`
+        + `&models=satellite_radiation_seamless&timezone=UTC&start_date=${iso(c.start)}&end_date=${iso(Math.min(c.end, now))}`;
       try {
-        data = fromOpenMeteo(await getJson(url, { fetchFn, sleep }));
-        cache.set(key, { at: now, rows: data });
+        const [base, sat] = await Promise.all([
+          getJson(url, { fetchFn, sleep }).then(fromOpenMeteo),
+          getJson(satUrl, { fetchFn, sleep, retries: 1, signal: AbortSignal.timeout(20e3) }).catch(() => null),
+        ]);
+        data = sat?.hourly ? withSatellite(base, sat, now) : base;
+        cache.set(key, { at: now, rows: data, sat: !!sat?.hourly });
       } catch (e) {
         if (hit) data = hit.rows; // reprise après 429 : on sert le cache périmé plutôt que rien
         else throw e;
