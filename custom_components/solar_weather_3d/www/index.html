@@ -379,7 +379,7 @@ try{
 
 var scene,camera,sunLight,hemi,sunDisc,cloudMat,clouds=[],terrain,terrColor,faceH,faceR,faceD,faceX,faceZ,leafMat,roofMat,winMat,arr;
 var rainLine,rainGeo,rainX,rainY,rainZ,rainV,RN=3200,snowPts,snowGeo,snowX,snowY,snowZ,snowP,SN=3500;
-var cam={az:-0.55,el:0.36,dist:40,target:null};
+var cam={az:-0.55,el:0.42,dist:75,target:null};
 var snowAmt=0, painted={snow:-1,line:-1};
 
 function procH(x,z){
@@ -681,7 +681,7 @@ function buildScene(){
   snowX=new Float32Array(SN);snowY=new Float32Array(SN);snowZ=new Float32Array(SN);snowP=new Float32Array(SN);
   for(var si=0;si<SN;si++){snowX[si]=(rnd()-0.5)*120;snowY[si]=rnd()*45;snowZ[si]=(rnd()-0.5)*120;snowP[si]=rnd()*6.28}
   snowGeo=new THREE.BufferGeometry();snowGeo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(SN*3),3));
-  snowPts=new THREE.Points(snowGeo,new THREE.PointsMaterial({color:0xffffff,size:0.4,transparent:true,opacity:0.92}));
+  snowPts=new THREE.Points(snowGeo,new THREE.PointsMaterial({color:0xffffff,size:0.9,transparent:true,opacity:0.92}));
   snowPts.frustumCulled=false;snowPts.visible=false;scene.add(snowPts);
 }
 
@@ -1075,7 +1075,7 @@ function drawAnnual(){
 
 /* ---------- loop ---------- */
 var last=0;
-var sunPathG=null,sunPathKey='',SUN_R=12;
+var sunPathG=null,sunPathKey='',SUN_R=35;
 function sunVec(doy,min,r){var sp=sunPosition(utcOf(doy,min),DEM.lat0,DEM.lon0);return {el:sp.el,v:new THREE.Vector3(Math.sin(sp.az)*Math.cos(sp.el)*r,Math.sin(sp.el)*r,-Math.cos(sp.az)*Math.cos(sp.el)*r)}}
 function updateSunPath(){
   var on=$('sunPathOn')&&$('sunPathOn').checked;
@@ -1099,8 +1099,8 @@ function updateSunPath(){
   arc(355+off,0x6fa3d6,0.6);    // solstice d'hiver
   arc(S.doy,0xff8a1f,1);        // jour affiché
   var dots=[];for(var m=0;m<1440;m+=60){var q=sunVec(S.doy,m,r);if(q.el>=0)dots.push(q.v)}
-  var ball=new THREE.Mesh(new THREE.SphereGeometry(0.5,10,8),new THREE.MeshBasicMaterial({color:0xffd34d,fog:false}));sunPathG.add(ball);sunPathG.userData.ball=ball;
-  if(dots.length)sunPathG.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(dots),new THREE.PointsMaterial({color:0xff8a1f,size:0.4,sizeAttenuation:true,fog:false})));
+  var ball=new THREE.Mesh(new THREE.SphereGeometry(1.1,12,10),new THREE.MeshBasicMaterial({color:0xffd34d,fog:false}));sunPathG.add(ball);sunPathG.userData.ball=ball;
+  if(dots.length)sunPathG.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(dots),new THREE.PointsMaterial({color:0xff8a1f,size:0.9,sizeAttenuation:true,fog:false})));
   scene.add(sunPathG);
 }
 function frame(now){
@@ -1133,7 +1133,7 @@ function wirePanel(){
   cv.addEventListener('pointermove',function(e){if(down)scrub(e)});
   ['pointerup','pointercancel'].forEach(function(n){cv.addEventListener(n,function(){down=false})});
   $('t').addEventListener('input',placeCursor);
-  $('compass').addEventListener('click',function(){cam.az=-0.55;cam.el=0.36;cam.dist=40;placeCam()});
+  $('compass').addEventListener('click',function(){cam.az=-0.55;cam.el=0.42;cam.dist=75;placeCam()});
 }
 function initData(){
   if(!CFG)return;
