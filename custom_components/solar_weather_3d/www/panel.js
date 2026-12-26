@@ -50,4 +50,5 @@ class SolarWeather3DPanel extends HTMLElement {
     window.removeEventListener('resize', this._fit);
   }
 }
-customElements.define('solar-weather-3d-panel', SolarWeather3DPanel);
+// après une mise à jour, le module arrive sous une nouvelle adresse dans une page qui a déjà l'élément
+if (!customElements.get('solar-weather-3d-panel')) customElements.define('solar-weather-3d-panel', SolarWeather3DPanel);
