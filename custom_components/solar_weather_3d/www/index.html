@@ -101,10 +101,11 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 #modes button:first-child{border-radius:8px 0 0 8px}
 #modes button:last-child{border-radius:0 8px 8px 0;border-left:0}
 #liveBtn::before{content:'●';margin-right:6px;font-size:10px}
-.daterow{display:flex;align-items:center;gap:8px}
+.daterow{display:flex;align-items:center;gap:6px}
 .daterow button{min-width:40px;font-size:18px;line-height:1}
-.daterow #o-d{min-width:104px;text-align:center;font-weight:600}
+.daterow #o-d{min-width:96px;text-align:center;font-weight:600}
 .daterow #o-t{margin-left:auto;font-size:18px;font-weight:600}
+.daterow #liveBtn{min-width:0;font-size:13px;line-height:1.4;padding:6px 9px}
 .ctls{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
 .ctl label{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted);margin-bottom:2px}
 .ctl output{color:var(--ink);font-weight:500}
@@ -128,9 +129,12 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent);touch-action:pa
 .tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
 .handle{display:none}
 @media (max-width:899px){
+#view{min-height:130px}
 #panel{max-height:66%;gap:10px;padding:0 14px 12px}
+#panel.open{flex-basis:78%;max-height:78%}
 #panel:not(.open){overflow:hidden;max-height:none}
-#panel:not(.open) #more,#panel:not(.open) .legend{display:none}
+#panel:not(.open) #more,#panel:not(.open) .legend,#panel:not(.open) #datablock,#panel:not(.open) #liveblock{display:none!important}
+#panel:not(.open) #chart{height:96px}
 .handle{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:36px;font-size:12.5px;color:var(--muted);background:none;border:0;padding:0}
 .handle::after{content:'';width:7px;height:7px;margin-top:4px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-135deg)}
 #panel.open .handle::after{transform:rotate(45deg);margin-top:-3px}
@@ -151,7 +155,6 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent);touch-action:pa
         <button type="button" role="radio" data-m="reel" id="reelBtn">Mes données</button>
         <button type="button" role="radio" data-m="sim" aria-checked="true">Simulation</button>
       </div>
-      <button type="button" id="liveBtn" aria-pressed="false" style="display:none">Direct</button>
     </div>
     <p class="note" id="alert" role="status"></p>
     <div class="daterow">
@@ -159,6 +162,7 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent);touch-action:pa
       <output id="o-d" for="d"></output>
       <button type="button" id="dayNext" aria-label="Jour suivant">›</button>
       <output id="o-t" for="t"></output>
+      <button type="button" id="liveBtn" aria-pressed="false" style="display:none">Direct</button>
     </div>
     <input id="t" type="range" min="0" max="1440" step="5" aria-label="Heure">
     <div class="chart-head"><h2 class="group-title" style="margin:0" id="chart-title">Éclairement sur les panneaux</h2><output id="energy"></output></div>
@@ -363,7 +367,8 @@ function calcReal(doy,min,tilt,az,kwc){
   var R={sp:sp,w:{c:clamp(c,0,1),rain:clamp((w.precip||0)/3,0,1)*(w.snow>0.05?0:1),snow:clamp((w.snow||0)/0.6,0,1),temp:w.temp==null?5:w.temp,wind:0.6+1.6*c},
     ghi:w.ghi,ghics:cs.ghi,hz:hz,kt:cs.ghi>1?w.ghi/cs.ghi:0,dirK:cs.dni>1?clamp((w.dni||0)/cs.dni,0,1):0,cosI:0,snowDepth:snowDepthAt.v,real:true};
   var r=pvPower(sp,w,tilt,az,kwc,hzF);R.poa=r.poa;R.P=r.P;
-  R.poacs=planeOfArray({ghi:cs.ghi,dni:cs.dni,dhi:cs.dhi},sp,tilt,az,{shade:hzF});
+  var clear={ghi:cs.ghi,dni:cs.dni,dhi:cs.dhi,temp:w.temp};
+  R.poacs=planeOfArray(clear,sp,tilt,az,{shade:hzF});R.Pcs=pvPower(sp,clear,tilt,az,kwc,hzF).P;
   var pm=D.pw.get(Math.floor(utc/HR)*HR);R.Pmeas=pm?pm.p_w/1000:null;R.Tinv=pm?pm.temp_c:null;
   var fd=D.fine.get(utcOf(doy,0)),fr=fd&&fd.get(Math.floor(utc/300e3)*300e3);if(fr!=null){R.Pmeas=fr/1000;R.fine=true}
   if(MODE==='live'&&LIVE.p&&Math.abs(utc-Date.now())<15*60e3){R.Pmeas=LIVE.p.p_w/1000;R.live=true}
@@ -876,8 +881,10 @@ function ensureSeries(){
   fetchFine();
   var key=[MODE,LIVE.p?Math.floor(LIVE.p.t/30000):0,S.year,D.wx?D.wx.length:0,D.pw.size,(D.fine.get(utcOf(S.doy,0))||{size:0}).size,S.preset,S.doy,S.tilt,S.az,S.kwc].join('|');
   if(key===chartKey&&series)return;
-  chartKey=key;var act=[],cs=[],meas=[],e=0,em=0,mx=0;
-  for(var m=0;m<=1440;m+=5){var R=calcAny(S.doy,m,S.preset,S.tilt,S.az,S.kwc),real=!!R.real;var a=real?R.P*1000:R.poa,c=real?Math.min(R.poacs/Math.max(R.poa,1e-6),50)*R.P*1000:R.poacs;if(real&&R.poa<1)c=0;act.push(a);cs.push(c);if(real){meas.push(R.Pmeas==null?null:R.Pmeas*1000);if(R.Pmeas!=null)em+=R.Pmeas*5/60;mx=Math.max(mx,R.Pmeas==null?0:R.Pmeas*1000)}if(m<1440)e+=R.P*5/60;mx=Math.max(mx,a,c)}
+  chartKey=key;var act=[],cs=[],meas=[],e=0,em=0,mx=0,mcs=0;
+  for(var m=0;m<=1440;m+=5){var R=calcAny(S.doy,m,S.preset,S.tilt,S.az,S.kwc),real=!!R.real;var a=real?R.P*1000:R.poa,c=real?R.Pcs*1000:R.poacs;act.push(a);cs.push(c);if(real){meas.push(R.Pmeas==null?null:R.Pmeas*1000);if(R.Pmeas!=null)em+=R.Pmeas*5/60;mx=Math.max(mx,R.Pmeas==null?0:R.Pmeas*1000)}if(m<1440)e+=R.P*5/60;mx=Math.max(mx,a);mcs=Math.max(mcs,c)}
+  // par temps couvert, l'échelle suit la production : le ciel clair sort alors du cadre au lieu de l'écraser
+  mx=mx>0&&mcs>1.6*mx?mx*1.15:Math.max(mx,mcs);
   series={act:act,cs:cs,meas:meas.length&&meas.some(function(v){return v!=null})?meas:null,mx:mx,real:isReal()&&!!D.wx};
   $('energy').textContent=series.meas?'simulé '+nf(e,1)+' kWh · mesuré '+nf(em,1)+' kWh':nf(e,1)+' kWh sur la journée';
   $('chart-title').textContent=series.real?'Production (W)':'Éclairement sur les panneaux';
@@ -894,15 +901,16 @@ function drawChart(){
   var cs=getComputedStyle(document.documentElement);
   var muted=cs.getPropertyValue('--muted').trim(),line=cs.getPropertyValue('--line').trim(),acc=cs.getPropertyValue('--accent').trim();
   var pw=W-PAD.l-PAD.r,ph=H-PAD.t-PAD.b;
-  var step=series.mx<=500?100:250,ymax=Math.max(step,Math.ceil(series.mx/step)*step);
+  var lines=H<120?3:5,step=[50,100,250,500,1000].find(function(v){return series.mx<=v*lines})||1000,ymax=Math.max(step,Math.ceil(series.mx/step)*step);
   var X=function(i){return PAD.l+i/(series.act.length-1)*pw},Y=function(v){return PAD.t+ph-v/ymax*ph};
   g.font='11px "DM Sans",system-ui,sans-serif';g.fillStyle=muted;g.strokeStyle=line;g.lineWidth=1;
   g.textAlign='right';g.textBaseline='middle';
   for(var v=0;v<=ymax;v+=step){g.beginPath();g.moveTo(PAD.l,Y(v)+0.5);g.lineTo(W-PAD.r,Y(v)+0.5);g.stroke();g.fillText(String(v),PAD.l-6,Y(v))}
   g.textAlign='center';g.textBaseline='top';
   for(var hh=0;hh<=24;hh+=6){g.fillText(hh+' h',PAD.l+hh/24*pw,H-PAD.b+5)}
+  g.save();g.beginPath();g.rect(PAD.l,PAD.t,pw,ph);g.clip();
   g.setLineDash([5,4]);g.strokeStyle=muted;g.lineWidth=1.4;g.beginPath();
-  series.cs.forEach(function(y,i){i?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y))});g.stroke();g.setLineDash([]);
+  series.cs.forEach(function(y,i){i?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y))});g.stroke();g.restore();
   g.beginPath();g.moveTo(X(0),Y(0));series.act.forEach(function(y,i){g.lineTo(X(i),Y(y))});g.lineTo(X(series.act.length-1),Y(0));g.closePath();
   g.globalAlpha=0.28;g.fillStyle=acc;g.fill();g.globalAlpha=1;
   g.strokeStyle=acc;g.lineWidth=1.8;g.beginPath();series.act.forEach(function(y,i){i?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y))});g.stroke();
