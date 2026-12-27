@@ -118,7 +118,7 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent);touch-action:pa
 .chk{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--muted)}
 .chart-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .chart-head .group-title{letter-spacing:.01em}
-.chart-head output{font-size:12px;color:var(--ink);font-weight:500}
+.chart-head output{white-space:pre-line;text-align:right;margin-left:auto;font-size:12px;color:var(--ink);font-weight:500}
 .chart{position:relative}
 #chart{display:block;width:100%;height:150px;touch-action:pan-y;cursor:ew-resize}
 #fullBox{display:flex;align-items:center;gap:6px;margin-left:auto;padding:6px 0;white-space:nowrap;cursor:pointer}
@@ -931,10 +931,20 @@ function drawChart(){
 // simulé et mesuré sur les mêmes créneaux : ceux qui ont une mesure, jusqu'à l'heure choisie
 function showEnergy(){
   if(!series)return;
-  var sim=0,meas=0,end=0,n=series.meas?Math.min(Math.floor(S.min/5),series.meas.length,288):0;
-  for(var i=0;i<n;i++)if(series.meas[i]!=null){sim+=series.act[i]/12000;meas+=series.meas[i]/12000;end=(i+1)*5}
-  var k=Math.max(sim,meas)<1?2:1; // petits cumuls du matin : 0,04 plutôt que 0,0
-  var t=end?'à '+fmtT(end)+' : simulé '+nf(sim,k)+' · mesuré '+nf(meas,k)+' kWh':(series.meas?'simulé ':'')+nf(series.day,1)+' kWh sur la journée';
+  var day=nf(series.day,1),t;
+  if(!series.meas)t=day+' kWh sur la journée';
+  else{
+    var sim=0,meas=0,all=0,end=0,upto=Math.min(Math.floor(S.min/5),288);
+    for(var i=0;i<Math.min(series.meas.length,288);i++){
+      var v=series.meas[i];if(v==null)continue;
+      all+=v/12000;
+      if(i<upto){sim+=series.act[i]/12000;meas+=v/12000;end=(i+1)*5}
+    }
+    var k=Math.max(sim,meas)<1?2:1; // petits cumuls du matin : 0,04 plutôt que 0,0
+    // le mesuré d'une journée en cours n'est pas comparable à son simulé complet
+    t='journée : simulé '+day+(utcOf(S.doy,1440)<=Date.now()?' · mesuré '+nf(all,1):'')+' kWh\n'+
+      (end?'à '+fmtT(end)+' : simulé '+nf(sim,k)+' · mesuré '+nf(meas,k)+' kWh':'à '+fmtT(S.min)+' : pas encore de mesure');
+  }
   if($('energy').textContent!==t)$('energy').textContent=t;
 }
 function placeCursor(W){
