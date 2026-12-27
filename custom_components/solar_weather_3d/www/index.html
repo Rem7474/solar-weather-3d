@@ -116,6 +116,7 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent);touch-action:pa
 .chart-head output{font-size:12.5px;color:var(--ink);font-weight:500}
 .chart{position:relative}
 #chart{display:block;width:100%;height:150px;touch-action:pan-y;cursor:ew-resize}
+#chart+#cur+#fullCurve{position:absolute;right:0;top:0;min-height:28px;min-width:0;font-size:11px;line-height:1.3;padding:3px 8px}
 #cur{position:absolute;top:8px;bottom:20px;width:0;border-left:1.5px solid var(--accent);pointer-events:none}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted)}
 .legend i{display:inline-block;width:14px;height:0;border-top:2px solid var(--accent);vertical-align:middle;margin-right:5px}
@@ -166,7 +167,7 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent);touch-action:pa
     </div>
     <input id="t" type="range" min="0" max="1440" step="5" aria-label="Heure">
     <div class="chart-head"><h2 class="group-title" style="margin:0" id="chart-title">Éclairement sur les panneaux</h2><output id="energy"></output></div>
-    <div class="chart"><canvas id="chart" aria-label="Courbe d'éclairement sur les panneaux au cours de la journée"></canvas><div id="cur"></div></div>
+    <div class="chart"><canvas id="chart" aria-label="Courbe d'éclairement sur les panneaux au cours de la journée"></canvas><div id="cur"></div><button type="button" id="fullCurve" aria-pressed="false" style="display:none">Ciel clair entier</button></div>
     <div class="legend"><span><i></i><b id="lg-act" style="font-weight:400">Simulé, météo choisie</b></span><span id="lg-meas" style="display:none"><i style="border-color:var(--ink)"></i>Mesurée</span><span><i class="dash"></i>Ciel clair</span></div>
     <div id="liveblock" style="display:none">
       <p class="note" id="liveState">Production lue en direct.</p>
@@ -834,7 +835,8 @@ function setPresetUI(){
 }
 function syncTime(){$('t').value=S.min;$('o-t').textContent=fmtT(S.min)}
 
-var series=null,chartKey='';
+var series=null,chartKey='',fullCurve=false;
+try{fullCurve=localStorage.getItem('sw3d.fullCurve')==='1'}catch(e){}
 var fineWant='',fineTimer=0;
 function fineStale(d){
   var k=utcOf(d,0),old=D.fine.get(k),now=Date.now();
@@ -879,12 +881,15 @@ function fetchFine(){
 }
 function ensureSeries(){
   fetchFine();
-  var key=[MODE,LIVE.p?Math.floor(LIVE.p.t/30000):0,S.year,D.wx?D.wx.length:0,D.pw.size,(D.fine.get(utcOf(S.doy,0))||{size:0}).size,S.preset,S.doy,S.tilt,S.az,S.kwc].join('|');
+  var key=[MODE,LIVE.p?Math.floor(LIVE.p.t/30000):0,S.year,D.wx?D.wx.length:0,D.pw.size,(D.fine.get(utcOf(S.doy,0))||{size:0}).size,S.preset,S.doy,S.tilt,S.az,S.kwc,fullCurve].join('|');
   if(key===chartKey&&series)return;
   chartKey=key;var act=[],cs=[],meas=[],e=0,em=0,mx=0,mcs=0;
   for(var m=0;m<=1440;m+=5){var R=calcAny(S.doy,m,S.preset,S.tilt,S.az,S.kwc),real=!!R.real;var a=real?R.P*1000:R.poa,c=real?R.Pcs*1000:R.poacs;act.push(a);cs.push(c);if(real){meas.push(R.Pmeas==null?null:R.Pmeas*1000);if(R.Pmeas!=null)em+=R.Pmeas*5/60;mx=Math.max(mx,R.Pmeas==null?0:R.Pmeas*1000)}if(m<1440)e+=R.P*5/60;mx=Math.max(mx,a);mcs=Math.max(mcs,c)}
   // par temps couvert, l'échelle suit la production : le ciel clair sort alors du cadre au lieu de l'écraser
-  mx=mx>0&&mcs>1.6*mx?mx*1.15:Math.max(mx,mcs);
+  var cut=mx>0&&mcs>1.6*mx,btn=$('fullCurve');
+  mx=cut&&!fullCurve?mx*1.15:Math.max(mx,mcs);
+  // proposé seulement quand il change quelque chose
+  btn.style.display=cut?'':'none';btn.setAttribute('aria-pressed',String(fullCurve));
   series={act:act,cs:cs,meas:meas.length&&meas.some(function(v){return v!=null})?meas:null,mx:mx,real:isReal()&&!!D.wx};
   $('energy').textContent=series.meas?'simulé '+nf(e,1)+' kWh · mesuré '+nf(em,1)+' kWh':nf(e,1)+' kWh sur la journée';
   $('chart-title').textContent=series.real?'Production (W)':'Éclairement sur les panneaux';
@@ -1226,6 +1231,7 @@ function start(d){
   $('modes').addEventListener('click',function(e){var b=e.target.closest('button');if(b)setMode(b.dataset.m)});
   $('liveBtn').addEventListener('click',function(){setMode(MODE==='live'?'reel':'live')});
   wirePanel();
+  $('fullCurve').addEventListener('click',function(){fullCurve=!fullCurve;try{localStorage.setItem('sw3d.fullCurve',fullCurve?'1':'0')}catch(e){}chartDirty=true});
   $('year').max=Math.max(2026,new Date().getFullYear());$('year').value=S.year;$('o-year').textContent=S.year;
   $('year').addEventListener('input',function(){S.year=+this.value;$('o-year').textContent=S.year;snowDepthAt.k=null;$('d').max=daysIn(S.year);if(S.doy>daysIn(S.year))nudge('d',daysIn(S.year));loadYear(S.year)});
   ['tilt','az','kwc'].forEach(function(id){$(id).addEventListener('input',function(){if(MODE==='reel')drawAnnual()})});
