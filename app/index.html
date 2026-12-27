@@ -888,15 +888,15 @@ function ensureSeries(){
   fetchFine();
   var key=[MODE,LIVE.p?Math.floor(LIVE.p.t/30000):0,S.year,D.wx?D.wx.length:0,D.pw.size,(D.fine.get(utcOf(S.doy,0))||{size:0}).size,S.preset,S.doy,S.tilt,S.az,S.kwc,fullCurve].join('|');
   if(key===chartKey&&series)return;
-  chartKey=key;var act=[],cs=[],meas=[],e=0,em=0,mx=0,mcs=0;
-  for(var m=0;m<=1440;m+=5){var R=calcAny(S.doy,m,S.preset,S.tilt,S.az,S.kwc),real=!!R.real;var a=real?R.P*1000:R.poa,c=real?R.Pcs*1000:R.poacs;act.push(a);cs.push(c);if(real){meas.push(R.Pmeas==null?null:R.Pmeas*1000);if(R.Pmeas!=null)em+=R.Pmeas*5/60;mx=Math.max(mx,R.Pmeas==null?0:R.Pmeas*1000)}if(m<1440)e+=R.P*5/60;mx=Math.max(mx,a);mcs=Math.max(mcs,c)}
+  chartKey=key;var act=[],cs=[],meas=[],e=0,mx=0,mcs=0;
+  for(var m=0;m<=1440;m+=5){var R=calcAny(S.doy,m,S.preset,S.tilt,S.az,S.kwc),real=!!R.real;var a=real?R.P*1000:R.poa,c=real?R.Pcs*1000:R.poacs;act.push(a);cs.push(c);if(real){meas.push(R.Pmeas==null?null:R.Pmeas*1000);mx=Math.max(mx,R.Pmeas==null?0:R.Pmeas*1000)}if(m<1440)e+=R.P*5/60;mx=Math.max(mx,a);mcs=Math.max(mcs,c)}
   // par temps couvert, l'échelle suit la production : le ciel clair sort alors du cadre au lieu de l'écraser
   var cut=mx>0&&mcs>1.6*mx,box=$('fullCurve');
   mx=cut&&!fullCurve?mx*1.15:Math.max(mx,mcs);
   // proposé seulement quand il change quelque chose
   $('fullBox').style.display=cut?'':'none';$('lg-clear').style.display=cut?'none':'';box.checked=fullCurve;
   series={act:act,cs:cs,meas:meas.length&&meas.some(function(v){return v!=null})?meas:null,mx:mx,real:isReal()&&!!D.wx};
-  $('energy').textContent=series.meas?'simulé '+nf(e,1)+' kWh · mesuré '+nf(em,1)+' kWh':nf(e,1)+' kWh sur la journée';
+  series.day=e;
   $('chart-title').textContent=series.real?'Production (W)':'Éclairement sur les panneaux';
   $('lg-act').textContent=series.real?'Simulée':'Simulé';
   $('lg-meas').style.display=series.meas?'':'none';
@@ -927,7 +927,17 @@ function drawChart(){
   if(series.meas){g.strokeStyle=cs.getPropertyValue('--ink').trim();g.lineWidth=1.8;g.beginPath();var pen=false;series.meas.forEach(function(y,i){if(y==null){pen=false;return}pen?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y));pen=true});g.stroke()}
   placeCursor(W);
 }
+// simulé et mesuré sur les mêmes créneaux : ceux qui ont une mesure, jusqu'à l'heure choisie
+function showEnergy(){
+  if(!series)return;
+  var sim=0,meas=0,end=0,n=series.meas?Math.min(Math.floor(S.min/5),series.meas.length,288):0;
+  for(var i=0;i<n;i++)if(series.meas[i]!=null){sim+=series.act[i]/12000;meas+=series.meas[i]/12000;end=(i+1)*5}
+  var k=Math.max(sim,meas)<1?2:1; // petits cumuls du matin : 0,04 plutôt que 0,0
+  var t=end?'à '+fmtT(end)+' : simulé '+nf(sim,k)+' · mesuré '+nf(meas,k)+' kWh':(series.meas?'simulé ':'')+nf(series.day,1)+' kWh sur la journée';
+  if($('energy').textContent!==t)$('energy').textContent=t;
+}
 function placeCursor(W){
+  showEnergy();
   var rc=$('chart').getBoundingClientRect();W=W||rc.width;
   $('cur').style.left=(PAD.l+S.min/1440*(W-PAD.l-PAD.r))+'px';
 }
